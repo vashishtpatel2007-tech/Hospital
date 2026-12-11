@@ -254,7 +254,9 @@ def test_near_duplicate_goes_to_staff_review_and_is_never_merged(eng, twin_admin
     assert twin_admin.get("/patients/P-1301").status_code == 404  # still nothing merged or created
 
 
-def test_new_patient_registration_with_otp(eng, twin_admin, outbox):
+@pytest.mark.parametrize("demo_skip", [False, True])
+def test_new_patient_registration_with_otp(eng, twin_admin, outbox, monkeypatch, demo_skip):
+    monkeypatch.setattr(eng, "_skip_demo_registration_otp", demo_skip)
     sid = eng.open_session(NEW_CALLER_PHONE)["session_id"]
     body = {"given": "Asha", "family": "Kamath", "gender": "female", "birth_date": "1991-06-05",
             "phone": "77000 11122", "postal_code": "560034", "language": "kn"}

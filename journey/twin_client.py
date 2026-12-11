@@ -32,17 +32,21 @@ def _seg(ident: Any) -> str:
 class TwinClient:
     def __init__(self, base_url: str | None = None, timeout: float = 4.0, transport: httpx.BaseTransport | None = None):
         self.base_url = base_url or os.getenv("TWIN_URL", "http://localhost:8001")
-        self._http = httpx.Client(base_url=self.base_url, timeout=timeout, transport=transport)
+        key = os.getenv("SAHAY_TWIN_SERVICE_KEY")
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        self._http = httpx.Client(base_url=self.base_url, timeout=timeout, transport=transport, headers=headers)
 
     def close(self) -> None:
         self._http.close()
 
-    def _request(self, method: str, path: str, **kw) -> Any:
+    def _request(self, method: str, path: str, *, attempts: int = 2, **kw) -> Any:
         last_exc: Exception | None = None
-        for attempt in range(2):  # one retry on a plain 500
+        for attempt in range(attempts):
             try:
                 r = self._http.request(method, path, **kw)
             except httpx.HTTPError as e:  # connection refused, timeout, ...
+                if method == "GET" and attempt + 1 < attempts:
+                    continue
                 raise TwinUnavailable(f"{type(e).__name__} calling {path}") from e
             if r.status_code == 503:
                 raise TwinUnavailable("hospital system reports it is down")
@@ -61,6 +65,12 @@ class TwinClient:
     def now(self) -> str:
         """The hospital system's clock (ISO, IST). Follows the demo clock; works even when chaos is on."""
         return self._request("GET", "/health")["now"]
+
+    def set_demo_outage(self, enabled: bool) -> dict:
+        return self._request("POST", "/admin/chaos", json={"his_down": enabled})
+
+    def advance_demo_clock(self, minutes: int) -> dict:
+        return self._request("POST", "/admin/clock", attempts=1, json={"advance_minutes": minutes})
 
     # -- directory
     def departments(self) -> list[dict]:
@@ -94,6 +104,9 @@ class TwinClient:
     def appointment(self, appointment_id: str) -> dict:
         return self._request("GET", f"/appointments/{_seg(appointment_id)}")
 
+    def arrive(self, appointment_id: str) -> dict:
+        return self._request("POST", f"/appointments/{_seg(appointment_id)}/arrive")
+
     def queue(self, appointment_id: str) -> dict:
         return self._request("GET", f"/appointments/{_seg(appointment_id)}/queue")
 
@@ -112,6 +125,10 @@ class TwinClient:
 
     def appointments(self, pid: str) -> list[dict]:
         return self._request("GET", f"/patients/{_seg(pid)}/appointments")
+
+    def patient_history(self, pid: str, *, limit: int = 10, offset: int = 0, scope: str = "visits") -> dict:
+        return self._request("GET", f"/patients/{_seg(pid)}/history",
+                             params={"scope": scope, "limit": limit, "offset": offset})
 
     def reports(self, pid: str) -> list[dict]:
         return self._request("GET", f"/patients/{_seg(pid)}/reports")

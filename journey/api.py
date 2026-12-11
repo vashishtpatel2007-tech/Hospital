@@ -6,13 +6,17 @@ Run:  make journey   (http://localhost:8002/docs; needs the Twin on :8001)
 from __future__ import annotations
 
 from typing import Any, Literal
+import hmac
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from safety.conversation import ConversationCue
+
 from .engine import TOOL_SPECS, JourneyEngine, ToolRefused
+from .voice_state import VoiceConflict, worker_key
 
 load_dotenv()
 
@@ -28,6 +32,51 @@ class ToolIn(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
     # Set by the agent process, never by the model: "sentinel" for deterministic safety actions.
     actor: Literal["ai", "sentinel", "system"] = "ai"
+    voice_epoch: int | None = Field(default=None, ge=0)
+
+
+class VoiceRegistration(BaseModel):
+    room: str = Field(pattern=r"^sahay-[a-f0-9]{32}$")
+    identity: str = Field(pattern=r"^caller-[a-f0-9]{32}$")
+    receipt_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class VoiceInput(BaseModel):
+    epoch: int = Field(ge=1)
+    event: Literal["start", "review", "complete", "readback"]
+    hold_id: str | None = Field(default=None, max_length=64)
+    confirmed: bool = False
+
+
+class VoiceParticipant(BaseModel):
+    identity: str = Field(pattern=r"^staff-[a-f0-9]{32}$")
+
+
+class AcousticEvidence(BaseModel):
+    breath_events: int = Field(ge=2, le=30)
+    voiced_ms: int = Field(ge=280, le=8000)
+
+
+class ConversationReview(BaseModel):
+    cue: ConversationCue
+    symptom_turns: int = Field(ge=1, le=4)
+    help_turns: int = Field(ge=0, le=4)
+    emotion_supported: bool
+
+
+class ClassifierReview(BaseModel):
+    label: Literal["URGENT", "EMERGENCY"]
+    source: Literal["adaption-local", "adaption-cloud", "dialogue"] = "dialogue"
+
+
+class TranscriptReview(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+def require_voice(key: str | None):
+    expected = worker_key()
+    if not expected or not key or not hmac.compare_digest(key.encode(), expected.encode()):
+        raise HTTPException(403, "Voice worker authentication required")
 
 
 class SafetyIn(BaseModel):
@@ -70,6 +119,10 @@ def create_app(engine: JourneyEngine | None = None) -> FastAPI:
         status = 422 if exc.code in ("invalid_input", "staff_required") else 409
         return JSONResponse(status_code=status, content={"error": exc.code, "message": exc.message, **exc.extra})
 
+    @app.exception_handler(VoiceConflict)
+    async def _conflict(_req, exc):
+        return JSONResponse(status_code=409, content={"error": exc.code, "message": str(exc)})
+
     @app.exception_handler(KeyError)
     async def _missing(_req, exc: KeyError):
         return JSONResponse(status_code=404, content={"error": "not_found", "message": f"{exc.args[0]} not found"})
@@ -97,12 +150,63 @@ def create_app(engine: JourneyEngine | None = None) -> FastAPI:
         return {"allowed_tools": eng.allowed_tools(session_id)}
 
     @app.post("/sessions/{session_id}/tools/{tool}")
-    def call_tool(session_id: str, tool: str, body: ToolIn):
-        return eng.call(session_id, tool, body.args, actor=body.actor)
+    def call_tool(session_id: str, tool: str, body: ToolIn, x_voice_key: str | None = Header(default=None)):
+        if body.voice_epoch is not None or eng.voice.get(session_id=session_id):
+            require_voice(x_voice_key)
+        return eng.call(session_id, tool, body.args, actor=body.actor, voice_epoch=body.voice_epoch)
+
+    @app.post("/sessions/{session_id}/voice", status_code=201)
+    def register_voice(session_id: str, body: VoiceRegistration, x_voice_key: str | None = Header(default=None)):
+        require_voice(x_voice_key)
+        eng.voice.register(session_id, body.room, body.identity, body.receipt_hash)
+        return {"registered": True}
+
+    @app.get("/sessions/{session_id}/voice")
+    def voice_snapshot(session_id: str, x_voice_key: str | None = Header(default=None)):
+        require_voice(x_voice_key)
+        row = eng.voice.get(session_id=session_id)
+        if not row:
+            raise KeyError(session_id)
+        return {k: row[k] for k in ("handoff", "staff_identity", "epoch", "write_status")}
+
+    @app.post("/sessions/{session_id}/voice/input")
+    def voice_input(session_id: str, body: VoiceInput, x_voice_key: str | None = Header(default=None)):
+        require_voice(x_voice_key)
+        row = eng.voice.input(session_id, **body.model_dump())
+        return {"epoch": row["epoch"], "phase": row["phase"], "confirmed": bool(row["confirmed_hold"])}
+
+    @app.post("/sessions/{session_id}/voice/disconnect")
+    def voice_disconnect(session_id: str, body: VoiceParticipant, x_voice_key: str | None = Header(default=None)):
+        require_voice(x_voice_key)
+        if eng.voice.disconnect(session_id, body.identity):
+            eng.record_safety(session_id, "voice_handoff", {"status": "staff_disconnected"}, "system")
+        return {"ok": True}
+
+    @app.post("/sessions/{session_id}/voice/acoustic-review")
+    def acoustic_review(session_id: str, evidence: AcousticEvidence, x_voice_key: str | None = Header(default=None)):
+        require_voice(x_voice_key)
+        return eng.request_acoustic_nurse(session_id, **evidence.model_dump())
+
+    @app.post("/sessions/{session_id}/voice/transcript-review")
+    def transcript_review(session_id: str, evidence: TranscriptReview, x_voice_key: str | None = Header(default=None)):
+        require_voice(x_voice_key)
+        return eng.request_transcript_safety(session_id, evidence.text)
+
+    @app.post("/sessions/{session_id}/voice/conversation-review")
+    def conversation_review(session_id: str, evidence: ConversationReview, x_voice_key: str | None = Header(default=None)):
+        require_voice(x_voice_key)
+        return eng.request_conversation_nurse(session_id, **evidence.model_dump())
+
+    @app.post("/sessions/{session_id}/voice/classifier-review")
+    def classifier_review(session_id: str, evidence: ClassifierReview, x_voice_key: str | None = Header(default=None)):
+        require_voice(x_voice_key)
+        return eng.request_classifier_nurse(session_id, evidence.label, evidence.source)
 
     @app.post("/sessions/{session_id}/safety", status_code=201)
-    def safety(session_id: str, body: SafetyIn):
+    def safety(session_id: str, body: SafetyIn, x_voice_key: str | None = Header(default=None)):
         eng.session(session_id)  # unknown session -> 404
+        if eng.voice.get(session_id=session_id):
+            require_voice(x_voice_key)
         return eng.record_safety(session_id, body.kind, body.data, body.actor)
 
     @app.get("/journeys/{journey_id}")

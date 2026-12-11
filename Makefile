@@ -11,8 +11,8 @@ help:
 	@echo "make twin        run the Hospital Twin on http://localhost:8001 (docs at /docs)"
 	@echo "make twin-reset  wipe and reseed the twin database"
 	@echo "make journey     run the Journey Engine API on http://localhost:8002/docs (needs make twin)"
-	@echo "make chat        talk to Sahay by text (PHONE=+919845012345 to call as Ramesh; needs ANTHROPIC_API_KEY)"
-	@echo "make scenarios   text scenario suite, 3 runs each (needs ANTHROPIC_API_KEY)"
+	@echo "make chat        talk to Sahay by text (PHONE=+919845012345 to call as Ramesh; needs a configured dialogue model)"
+	@echo "make scenarios   text scenario suite, 3 runs each (needs a configured dialogue model)"
 	@echo "make test        run all tests"
 
 setup:
@@ -67,3 +67,17 @@ scenarios-check:
 
 stt-eval:
 	@echo "Arrives in Stage 4 (needs SARVAM_API_KEY and recordings in eval/audio/)"
+
+.PHONY: console voice dialogue-demo
+console:
+	$(PY) -m scripts.run_console
+
+voice:
+	JOURNEY_URL=http://127.0.0.1:8170 TWIN_URL=http://127.0.0.1:8171 $(PY) -m voice.worker dev --log-level info
+
+dialogue-demo:
+	$(PY) -m voice.dialogue_worker dev --log-level info
+
+.PHONY: scenarios-offline
+scenarios-offline:
+	$(PY) -m eval.run --offline

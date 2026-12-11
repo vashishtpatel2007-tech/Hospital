@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sahay · Supervisor dashboard</title>
+<link rel="stylesheet" href="/console/call-desk.css">
+<script type="module" src="/console/supervisor.js"></script>
+</head>
+<body class="supervisor">
+<header class="topbar">
+  <a class="brand" href="/supervisor/dashboard">
+    <span class="brand-mark" aria-hidden="true">+</span>
+    <span><strong>Sahay</strong><small>Sunrise Multispeciality Hospital</small></span>
+  </a>
+  <div class="top-actions">
+    <span class="connection" id="connection"><i></i><span id="connection-text">Awaiting sign-in</span></span>
+  </div>
+</header>
+<div class="supervisor-layout">
+  <aside class="sidebar">
+    <p class="nav-label">Supervisor</p>
+    <nav aria-label="Supervisor navigation">
+      <button type="button" class="nav-button" data-view="live" aria-current="page"><span aria-hidden="true">▦</span> Live call board</button>
+      <button type="button" class="nav-button" data-view="handoffs"><span aria-hidden="true">↪</span> Nurse handoffs <b id="nav-handoffs" hidden></b></button>
+      <button type="button" class="nav-button" data-view="recent"><span aria-hidden="true">◷</span> Recent calls</button>
+    </nav>
+    <div class="sidebar-bottom">
+      <button type="button" id="alert-button" class="nav-button" aria-pressed="false"><span aria-hidden="true">◖</span><span id="alert-text">Alert sound off</span></button>
+      <button type="button" id="lock-button" class="nav-button" hidden><span aria-hidden="true">↪</span> Lock dashboard</button>
+    </div>
+  </aside>
+  <main class="desk">
+    <div class="desk-title">
+      <h1>Supervisor dashboard</h1>
+      <time id="desk-clock"></time>
+    </div>
+    <section class="login surface" id="login" aria-labelledby="login-title">
+      <h2 id="login-title">Unlock the call board</h2>
+      <form id="login-form">
+        <label for="staff-name">Staff display name</label>
+        <input id="staff-name" required minlength="2" maxlength="48" autocomplete="name" placeholder="Name used on staff calls">
+        <label for="staff-key">Supervisor key</label>
+        <input id="staff-key" required type="password" autocomplete="current-password">
+        <button class="button primary" id="unlock" type="submit">Unlock dashboard</button>
+        <p id="login-error" role="alert"></p>
+      </form>
+    </section>
+    <div id="workspace" hidden>
+      <div class="metrics">
+        <div class="metric surface"><div><span>Active calls</span><strong id="active-count">0</strong></div><span class="metric-icon" aria-hidden="true">⌁</span></div>
+        <div class="metric surface"><div><span>Awaiting handoff</span><strong id="handoff-count">0</strong></div><span class="metric-icon red" aria-hidden="true">!</span></div>
+        <div class="metric surface"><div><span>Incoming calls</span><strong id="incoming-count">0</strong></div><span class="metric-icon green" aria-hidden="true">↘</span></div>
+        <div class="metric surface"><div><span>Staff connected</span><strong id="staff-count">0</strong></div><span class="metric-icon" aria-hidden="true">◎</span></div>
+      </div>
+      <section class="surface live-board" aria-labelledby="view-title">
+        <div class="board-heading"><div><h2 id="view-title">Live call monitor</h2><p id="board-description">Watch calls and join when a caller needs help.</p></div></div>
+        <div class="board-tools">
+          <div class="tabs" id="tabs" aria-label="Filter live calls">
+            <button type="button" data-filter="all" aria-pressed="true">All calls</button>
+            <button type="button" data-filter="handoff" aria-pressed="false">Needs handoff</button>
+            <button type="button" data-filter="ai" aria-pressed="false">AI handling</button>
+            <button type="button" data-filter="incoming" aria-pressed="false">Incoming</button>
+          </div>
+          <div class="view-tools">
+            <input id="call-search" type="search" aria-label="Search calls" placeholder="Search calls">
+            <div class="segmented" aria-label="Layout">
+              <button type="button" data-layout="grid" aria-label="Grid view" aria-pressed="true">▦</button>
+              <button type="button" data-layout="list" aria-label="List view" aria-pressed="false">☰</button>
+            </div>
+          </div>
+        </div>
+        <div id="calls" class="call-grid"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<section class="audio-dock surface" id="audio-dock" aria-label="Live audio controls" hidden>
+  <div class="audio-context"><strong id="audio-title"></strong><span id="audio-status" role="status"></span></div>
+  <progress id="audio-level" max="1" value="0" aria-label="Live audio level"></progress>
+  <button class="button" id="resume-audio" type="button" hidden>Enable audio</button>
+  <button class="button primary" id="talk" type="button" hidden>Talk to caller</button>
+  <button class="button" id="leave" type="button">Leave audio</button>
+</section>
+<dialog id="details" class="details">
+  <header><div><h2 id="details-title">Call details</h2><p id="details-meta"></p></div><button type="button" class="button close" id="close-details" aria-label="Close details">×</button></header>
+  <div class="detail-actions">
+    <button class="button primary" id="view-history" type="button" disabled>Load verified history</button>
+    <button class="button" id="view-audit" type="button">View audit</button>
+  </div>
+  <div class="detail-content" id="detail-content"></div>
+</dialog>
+<aside id="toast" class="toast surface" hidden>
+  <div class="toast-head"><strong id="toast-title"></strong><button type="button" class="button close" id="close-toast" aria-label="Dismiss update">×</button></div>
+  <p id="toast-text" role="status"></p>
+  <button type="button" class="button" id="toast-call" hidden>View call</button>
+</aside>
+<div id="call-media" hidden></div>
+</body>
+</html>

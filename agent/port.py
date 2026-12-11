@@ -103,7 +103,7 @@ class HttpJourney:
 
     def call(self, session_id: str, tool: str, args: dict, actor: str = "ai") -> dict:
         try:
-            r = self.http.post(f"/sessions/{session_id}/tools/{tool}", json={"args": args, "actor": actor})
+            r = self.http.post(f"/sessions/{session_id}/tools/{tool}", json=self._tool_body(args, actor))
         except httpx.HTTPError as e:
             return {"ok": False, "tool": tool, "data": None,
                     "error": {"code": "system_unavailable", "message": f"journey engine unreachable ({type(e).__name__})"}}
@@ -116,6 +116,9 @@ class HttpJourney:
             return {"ok": False, "tool": tool, "data": None,
                     "error": {"code": code, "message": str(body.get("message") or r.text)[:200]}}
         return r.json()
+
+    def _tool_body(self, args: dict, actor: str) -> dict:
+        return {"args": args, "actor": actor}
 
     def record_safety(self, session_id: str, kind: str, data: dict | None = None, actor: str = "sentinel") -> None:
         self._ok(self.http.post(f"/sessions/{session_id}/safety", json={"kind": kind, "data": data or {}, "actor": actor}))

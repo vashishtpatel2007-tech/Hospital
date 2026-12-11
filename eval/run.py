@@ -39,7 +39,7 @@ import uvicorn  # noqa: E402
 import yaml  # noqa: E402
 
 from agent.brain import Agent  # noqa: E402
-from agent.llm import LLMConfig  # noqa: E402
+from agent.llm import LLMConfig, configured_model, model_provider  # noqa: E402
 from agent.port import LocalJourney  # noqa: E402
 from journey.engine import TOOL_SPECS, JourneyEngine  # noqa: E402
 from journey.twin_client import TwinClient  # noqa: E402
@@ -65,9 +65,9 @@ FALLBACK_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5", "cla
 def load_scenarios(directory: Path = SCENARIOS) -> list[dict]:
     out = []
     for f in sorted(directory.glob("*.yaml")):
-        scn = yaml.safe_load(f.read_text())
-        scn["_file"] = f.name
-        out.append(scn)
+        loaded = yaml.safe_load(f.read_text())
+        for scenario in loaded if isinstance(loaded, list) else [loaded]:
+            out.append({**scenario, "_file": f.name})
     return out
 
 
@@ -154,10 +154,16 @@ class CallerRefused(Exception):
     """The simulated caller's model declined to play its part: a test-harness failure, not the agent's."""
 
 
+def caller_model() -> str:
+    if model_provider() == "ollama":
+        return os.getenv("OLLAMA_SIM_MODEL") or configured_model("ollama")
+    return os.getenv("SIM_CALLER_MODEL") or "claude-sonnet-5-5"
+
+
 class SimulatedCaller:
     def __init__(self, client: Any, persona: str, goal: str, facts: dict, model: str | None = None) -> None:
         self.client = client
-        self.model = model or os.getenv("SIM_CALLER_MODEL") or "claude-sonnet-5-5"
+        self.model = model or caller_model()
         self.brief = f"Who you are: {persona}\nYour goal: {goal}\nFacts you know:\n" + "\n".join(
             f"- {k}: {v}" for k, v in facts.items())
 
@@ -415,9 +421,14 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--check", action="store_true", help="validate the scenario files and exit")
+    ap.add_argument("--offline", action="store_true", help="run only scenarios that require no model calls")
     args = ap.parse_args()
+    offline = args.offline or (not args.check and model_provider() == "workflow")
 
     scenarios = load_scenarios()
+    ids = [s.get("id") for s in scenarios]
+    if len(ids) != len(set(ids)):
+        sys.exit("Scenario IDs must be unique.")
     bad = {s.get("id", s["_file"]): validate(s) for s in scenarios}
     bad = {k: v for k, v in bad.items() if v}
     if bad:
@@ -427,19 +438,35 @@ def main() -> None:
     if args.only:
         wanted = set(args.only.split(","))
         scenarios = [s for s in scenarios if s["id"] in wanted]
+    if offline:
+        scenarios = [s for s in scenarios if s["expect"].get("no_llm_needed")]
+    if not scenarios:
+        sys.exit("No matching scenarios.")
     print(f"{len(scenarios)} scenario(s) valid.")
     if args.check:
         return
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        sys.exit("ANTHROPIC_API_KEY is not set. Put it in .env, then: make check-keys")
+    # The scenario runner creates disposable SQLite fixtures and must never use P1P.
+    os.environ["SAHAY_MANAGED_POSTGRES"] = "0"
+    if offline:
+        class DisabledModel:
+            @property
+            def messages(self):
+                raise RuntimeError("This scenario must never call a model")
+        results = run_suite(scenarios, args.runs, args.workers, DisabledModel)
+        summary = summarise(scenarios, results, args.runs)
+        path = write_report(summary, results, args.runs, "offline rule-based")
+        print(f"{summary['runs_passed']}/{summary['runs_total']} offline runs passed -> {path}")
+        sys.exit(0 if summary["runs_passed"] == summary["runs_total"] else 1)
+    from agent.llm import ConfigError, credential_issue, default_client
 
-    from agent.llm import ConfigError, default_client
+    if problem := credential_issue():
+        sys.exit(f"{problem}. Set up the selected provider in .env.")
 
     try:
         cfg = LLMConfig()
     except ConfigError as e:
         sys.exit(f"Bad agent setting in .env: {e}")
-    print(f"Running {len(scenarios)} x {args.runs} with {cfg.model} (caller: {os.getenv('SIM_CALLER_MODEL', 'claude-sonnet-5-5')})")
+    print(f"Running {len(scenarios)} x {args.runs} with {cfg.model} (caller: {caller_model()})")
     # Eval clients keep the SDK's retries (rate limits at 4 workers would otherwise fail runs at random);
     # the agent's own 1.5 s filler / 6 s timeout rules still apply on top.
     results = run_suite(scenarios, args.runs, args.workers, lambda: default_client(max_retries=2),

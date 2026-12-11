@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hmac
 import os
 import random
 import uuid
@@ -25,6 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Engine, and_, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
+from core.db import managed_postgres, require_schema
 from . import db, fhir, seed
 from .matching import name_score
 from .state import Chaos, DemoClock
@@ -135,13 +137,19 @@ def part_of_day(t: time) -> str:
 
 def create_app(db_url: str | None = None, seed_on_start: bool = True) -> FastAPI:
     url = db_url or os.getenv("TWIN_DB_URL", "sqlite:///./twin.db")
-    engine: Engine = db.make_engine(url)
+    managed = managed_postgres()
+    service_key = os.getenv("SAHAY_TWIN_SERVICE_KEY", "")
+    engine: Engine = db.make_engine(url, schema="sahay_hospital" if managed else None)
     clock = DemoClock()
     chaos = Chaos()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        if seed_on_start:
+        if managed:
+            if not service_key:
+                raise RuntimeError("Set SAHAY_TWIN_SERVICE_KEY for managed hospital storage.")
+            require_schema(engine, "encounters")
+        elif seed_on_start:
             now = clock.now()
             seed.ensure_seeded(engine, now.date(), now)
         yield
@@ -169,6 +177,10 @@ def create_app(db_url: str | None = None, seed_on_start: bool = True) -> FastAPI
 
     @app.middleware("http")
     async def _chaos(request: Request, call_next):
+        if managed and request.url.path != "/health":
+            header = request.headers.get("authorization", "")
+            if not hmac.compare_digest(header.encode(), f"Bearer {service_key}".encode()):
+                return JSONResponse(status_code=403, content={"error": "forbidden", "message": "Hospital service access required"})
         if not request.url.path.startswith(CHAOS_EXEMPT):
             c = chaos.snapshot()
             if c["his_down"]:
@@ -318,13 +330,32 @@ def create_app(db_url: str | None = None, seed_on_start: bool = True) -> FastAPI
             return out
 
     @app.get("/patients", tags=["patients"])
-    def search_patients(phone: str | None = None, name: str | None = None, birth_date: date | None = None):
+    def search_patients(phone: str | None = None, name: str | None = None, birth_date: date | None = None,
+                        birth_year: int | None = Query(None, ge=1, le=9998), postal_code: str | None = None,
+                        identity_only: bool = False):
         if not (phone or name or birth_date):
             raise TwinError(422, "validation_error", "give at least one of phone, name, birth_date")
         want_phone = normalise_phone(phone) if phone else None
+        query = select(db.patients)
+        if identity_only:
+            if birth_date:
+                query = query.where(db.patients.c.birth_date == birth_date)
+            elif birth_year and postal_code:
+                query = query.where(db.patients.c.birth_date >= date(birth_year, 1, 1),
+                                    db.patients.c.birth_date < date(birth_year + 1, 1, 1),
+                                    db.patients.c.postal_code == postal_code.strip())
+            else:
+                raise TwinError(422, "validation_error", "Identity lookup requires date of birth or year and PIN")
+        elif not name:
+            terms = []
+            if want_phone:
+                terms.append(db.patients.c.phone == want_phone)
+            if birth_date:
+                terms.append(db.patients.c.birth_date == birth_date)
+            query = query.where(or_(*terms))
         with engine.connect() as conn:
             cands = []
-            for p in conn.execute(select(db.patients)).mappings():
+            for p in conn.execute(query).mappings():
                 matched, score = [], 0.0
                 if want_phone and p["phone"] == want_phone:
                     matched.append("phone")
@@ -333,19 +364,57 @@ def create_app(db_url: str | None = None, seed_on_start: bool = True) -> FastAPI
                 ns = name_score(name, p["given"], p["family"]) if name else 0.0
                 if name and ns >= 0.75:
                     matched.append("name")
-                if not matched:
+                if not matched or (identity_only and "name" not in matched):
                     continue
                 # weight: phone .4, dob .3, name .3 (scaled by similarity)
                 score = (0.4 if "phone" in matched else 0) + (0.3 if "birth_date" in matched else 0) + (0.3 * ns if name else 0)
                 cands.append({"patient": fhir.patient(p), "score": round(score, 3), "name_similarity": round(ns, 3),
                               "matched_on": matched})
             cands.sort(key=lambda c: (-c["score"], c["patient"]["id"]))
-            return {"candidates": cands[:10]}
+            return {"candidates": cands if identity_only else cands[:10]}
 
     @app.get("/patients/{patient_id}", tags=["patients"])
     def get_patient(patient_id: str):
         with engine.connect() as conn:
             return fhir.patient(get_row(conn, db.patients, patient_id, "Patient"))
+
+    @app.get("/patients/{patient_id}/history", tags=["patients"])
+    def patient_history(patient_id: str, limit: int = Query(10, ge=1, le=50),
+                        offset: int = Query(0, ge=0, le=5000), scope: Literal["staff", "visits"] = "visits"):
+        with engine.connect() as conn:
+            if engine.dialect.name == "postgresql":
+                conn = conn.execution_options(isolation_level="REPEATABLE READ")
+            patient = get_row(conn, db.patients, patient_id, "Patient")
+
+            def recent(table, timestamp, encode, *conditions):
+                query = select(table).where(table.c.patient_id == patient_id, *conditions)
+                rows = conn.execute(query.order_by(timestamp.desc(), table.c.id.desc()).offset(offset)
+                                    .limit(limit + 1)).mappings().all()
+                return {"items": [encode(row) for row in rows[:limit]], "has_more": len(rows) > limit}
+
+            doctors = db.practitioners
+            departments = db.departments
+            names = conn.execute(select(doctors.c.id, doctors.c.given, doctors.c.family, departments.c.name)
+                                 .join(departments, departments.c.id == doctors.c.department_id)).all()
+            directory = {pid: (f"Dr. {given} {family}", dept) for pid, given, family, dept in names}
+
+            def visit(row):
+                doctor, department = directory[row["practitioner_id"]]
+                return {"id": row["id"], "doctor": doctor, "department": department,
+                        "start": row["start"].isoformat(), "status": row["status"]}
+
+            result = {"visits": recent(db.appointments, db.appointments.c.start, visit,
+                                       db.appointments.c.start < clock.now(), db.appointments.c.status == "fulfilled")}
+            if scope == "staff":
+                result.update(
+                    patient=fhir.patient(patient),
+                    appointments=recent(db.appointments, db.appointments.c.start, visit),
+                    encounters=recent(db.encounters, db.encounters.c.occurred_at,
+                                      lambda row: {**row, "occurred_at": row["occurred_at"].isoformat()}),
+                    reports=recent(db.reports, db.reports.c.ordered_at, fhir.report),
+                    invoices=recent(db.invoices, db.invoices.c.created_at, fhir.invoice),
+                )
+            return result
 
     @app.get("/patients/{patient_id}/appointments", tags=["patients"])
     def patient_appointments(patient_id: str):
@@ -611,6 +680,8 @@ def create_app(db_url: str | None = None, seed_on_start: bool = True) -> FastAPI
 
     @app.post("/admin/reset", tags=["admin"])
     def admin_reset():
+        if managed:
+            raise TwinError(403, "reset_disabled", "Managed hospital storage cannot be reset by the demo API")
         chaos.reset()
         clock.reset()
         now = clock.now()

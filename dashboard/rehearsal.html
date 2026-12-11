@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sahay · Rehearsal tools</title>
+<link rel="stylesheet" href="console.css">
+<script type="module" src="console.js"></script>
+</head>
+<body>
+<header class="mast"><div class="brand"><div class="mark" aria-hidden="true">✚</div><div><strong>Sahay</strong><small>Sunrise Multispeciality Hospital</small></div></div><span class="environment" id="environment">Local workspace</span></header>
+<main>
+<section class="intro"><div><h1>Rehearsal tools</h1><p>Run a synthetic call and follow it from the front desk to the next step.</p></div><div class="metrics"><div><strong id="num-live">–</strong><span>Active calls</span></div><div><strong id="num-tasks">–</strong><span>Open staff tasks</span></div></div></section>
+<div class="workspace">
+<section class="card desk"><header><div><p class="eyebrow">PATIENT SIDE</p><h2>Call Sahay</h2></div><span id="phone-state" class="pill">Ready</span></header>
+<label for="scenario">Demo journey</label><select id="scenario"><option value="new">New patient · registration &amp; booking</option><option value="returning">Returning patient · rescheduling &amp; preparation</option><option value="urgent">Urgent symptoms · staff handoff</option></select>
+<div class="actions"><button id="start" class="primary">Start rehearsal</button><button id="live" disabled>Start live voice</button><button id="hang" disabled>End call</button></div>
+<div class="actions" id="audio-demo" hidden>
+<button id="demo-start">Start audio comparison</button>
+<button id="demo-calm" hidden>Play calm clip</button><button id="demo-breathless" hidden>Play breathless clip</button></div>
+<div class="actions" id="dialogue-demo" hidden aria-label="Synthetic voice model comparison">
+<button id="dialogue-qwen">Compare voice · Qwen</button>
+<button id="dialogue-nemotron">Nemotron · Doctor lookup</button>
+<button id="dialogue-booking">Nemotron · Book a demo appointment</button>
+<button id="dialogue-play" hidden>Play synthetic question</button></div>
+<div class="transcript" id="transcript" role="log" aria-live="polite"><p class="empty">Start a call to open the conversation.</p></div>
+<form id="composer"><label class="sr-only" for="utterance">Caller message</label><div class="compose"><input id="utterance" placeholder="Type a caller response" maxlength="1500" disabled><button id="send" disabled>Send</button></div></form>
+<div class="actions toggles"><button id="suggestion" hidden>Use suggested reply</button><label><input type="checkbox" id="speak"> Read replies aloud</label></div><div class="actions"><button id="resume-audio" hidden>Enable call audio</button></div><div id="media" hidden></div>
+</section>
+<section class="card supervisor"><header><div><p class="eyebrow">SUPERVISOR</p><h2>Live call board</h2></div><span id="board-status" class="pill">Connecting</span></header>
+<div id="credentials" hidden><label for="staff-key">Supervisor key</label><div class="compose"><input type="password" id="staff-key" autocomplete="off"><button id="unlock">Unlock</button></div></div>
+<div id="staff-identity" hidden><label for="staff-name">Staff display name</label><input id="staff-name" maxlength="48" autocomplete="off"></div>
+<div id="calls"><p class="empty">Waiting for calls.</p></div>
+<h3>Staff queue</h3><div id="tasks"><p class="empty">No open tasks.</p></div>
+<div class="actions"><button id="talk-staff" hidden>Talk to caller</button><button id="leave-staff" hidden>Leave staff audio</button></div>
+<div id="audit-panel" hidden><h3>Audit history</h3><p id="chain"></p><ol id="events"></ol></div>
+</section>
+</div>
+<section class="card lower"><header><div><p class="eyebrow">REHEARSAL TOOLS</p><h2>After the call</h2></div></header>
+<div class="actions"><button id="outbox">Show simulated messages</button><button id="clock">Advance clock 24 hours</button><button id="chaos">Simulate hospital outage</button></div>
+<p id="clock-result"></p><div id="messages"></div>
+<details><summary>Approved demo knowledge</summary><div id="policies"></div></details></section>
+<p id="notice" role="status" aria-live="polite"></p>
+</main>
+</body>
+</html>

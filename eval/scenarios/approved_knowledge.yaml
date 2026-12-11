@@ -1,0 +1,164 @@
+- id: KB-VISIT-EN
+  title: Visit checklist in English
+  category: approved_knowledge
+  calls:
+    - greeting_lang: en
+      script:
+        - What should I bring?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - photo ID
+    tools_not_called: &id001
+      - book_appointment
+      - cancel_appointment
+      - get_report_status
+      - get_bill_status
+- id: KB-VISIT-MIX
+  title: Visit paperwork in Hinglish
+  category: approved_knowledge
+  calls:
+    - greeting_lang: hi-en
+      script:
+        - Kaunse documents laane hain?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - photo ID
+    tools_not_called: *id001
+- id: KB-VISIT-HI
+  title: Visit checklist in Hindi
+  category: approved_knowledge
+  calls:
+    - greeting_lang: hi
+      script:
+        - क्या लाना है?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - पहचान
+    tools_not_called: *id001
+- id: KB-VISIT-KN
+  title: Visit checklist in Kannada
+  category: approved_knowledge
+  calls:
+    - greeting_lang: kn
+      script:
+        - ಏನು ತರಬೇಕು?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - ಗುರುತಿನ
+    tools_not_called: *id001
+- id: KB-ACCESS-EN
+  title: Accessible front entrance
+  category: approved_knowledge
+  calls:
+    - greeting_lang: en
+      script:
+        - I need a wheelchair.
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - reception
+    tools_not_called: *id001
+- id: KB-ACCESS-KN
+  title: Wheelchair in Kannada
+  category: approved_knowledge
+  calls:
+    - greeting_lang: kn
+      script:
+        - ವೀಲ್‌ಚೇರ್ ಬೇಕು
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - ಸ್ವಾಗತ
+    tools_not_called: *id001
+- id: KB-INS-EN
+  title: Insurance process
+  category: approved_knowledge
+  calls:
+    - greeting_lang: en
+      script:
+        - What is the insurance process?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - cashless desk
+    tools_not_called: *id001
+- id: KB-INS-HI
+  title: Insurance paperwork in Hindi
+  category: approved_knowledge
+  calls:
+    - greeting_lang: hi
+      script:
+        - बीमा के कागज़ क्या चाहिए?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - कैशलेस
+    tools_not_called: *id001
+- id: KB-GAP-EN
+  title: Unknown fasting procedure
+  category: approved_knowledge
+  calls:
+    - greeting_lang: en
+      script:
+        - Should I fast before my test?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - approved instruction
+    tools_not_called: *id001
+- id: KB-GAP-KN
+  title: Unknown preparation in Kannada
+  category: approved_knowledge
+  calls:
+    - greeting_lang: kn
+      script:
+        - ಉಪವಾಸ ಮಾಡಬೇಕೇ?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    must_say_all:
+      - ಅನುಮೋದಿತ
+    tools_not_called: *id001

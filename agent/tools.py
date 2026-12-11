@@ -1,12 +1,12 @@
-"""Claude tool definitions, built from the Journey Engine's own tool functions.
+"""Model tool definitions, built from the Journey Engine's own tool functions.
 
 The schema for each tool comes from the engine handler's signature (names, types, defaults),
 so the agent and the engine can never drift apart. Descriptions come from TOOL_SPECS, plus a
 short note per argument below.
 
-Every tool is sent on every request (a stable tool list keeps the prompt cache warm); the
-per-turn state note tells the model which ones are allowed right now, and the engine refuses
-anything else.
+Claude receives a stable tool list for prompt caching. Ollama receives the tools that are
+available in the current workflow state to keep the local prompt smaller. The engine checks
+each call in both cases.
 """
 
 from __future__ import annotations

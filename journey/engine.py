@@ -36,6 +36,7 @@ from . import chain, store
 from .redact import mask_phone, normalise_phone, phone_hash, redact_payload, redact_text
 from .states import APPOINTMENT_STATES, OPEN_STATES, SLA_MINUTES, Level, State, Urgency, can_move
 from .twin_client import TwinClient, TwinError, TwinUnavailable
+from .voice_state import VoiceConflict, VoiceState
 
 log = logging.getLogger("sahay.journey")
 
@@ -76,6 +77,7 @@ class ToolSpec:
 
 _PRE_PATIENT = frozenset({S.CONTACT, S.INFO_ONLY, S.IDENTIFYING, S.REGISTERING})  # no patient attached yet
 _MANAGE = frozenset({S.VERIFIED, S.BOOKED, S.CONFIRMED, S.PREPARED})
+_BOOKING_IN_PROGRESS = frozenset({S.INTAKE, S.SLOT_SEARCH, S.SLOT_HELD, S.WAITLISTED, S.RESCHEDULED})
 
 # Identity tools work in every open state, DEDUPE_REVIEW included: verifying as an existing
 # patient moves the call to that patient's own journey and leaves the review for staff.
@@ -94,7 +96,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     "find_doctors": ToolSpec("Find doctors by department, language, gender or name."),
     # booking
     "start_booking": ToolSpec("Start a new booking with the reason for the visit (non-clinical intake).",
-                              frozenset({S.VERIFIED, S.FOLLOW_UP}), Level.MEDIUM),
+                              frozenset({S.VERIFIED, S.FOLLOW_UP}) | _BOOKING_IN_PROGRESS, Level.MEDIUM),
     "get_slots": ToolSpec("Find free appointment slots (max 5). Only these slots can be held.",
                           frozenset({S.INTAKE, S.RESCHEDULED, S.SLOT_SEARCH, S.WAITLISTED}), Level.MEDIUM),
     "hold_slot": ToolSpec("Hold one offered slot for 120 seconds and get the read-back text.",
@@ -110,6 +112,8 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     # strong verification
     "get_report_status": ToolSpec("Report status only (never results).", OPEN_STATES, Level.STRONG),
     "get_bill_status": ToolSpec("Bill amounts and cashless / PM-JAY status.", OPEN_STATES, Level.STRONG),
+    "get_visit_history": ToolSpec("List the patient's own completed visits by date, doctor and department. "
+                                  "Requires OTP. Never provides clinical notes or results.", OPEN_STATES, Level.STRONG),
     # always available
     "create_callback": ToolSpec("Ask staff to call the patient back.", OPEN_STATES, allowed_when_escalated=True),
     "escalate": ToolSpec("Raise urgency and hand the call to a human. Urgency can only go up.", OPEN_STATES,
@@ -127,6 +131,7 @@ class Ctx:
     journey: dict
     context: dict = field(default_factory=dict)
     context_json: str = "{}"
+    voice_epoch: int | None = None
 
     @property
     def state(self) -> State:
@@ -152,11 +157,16 @@ def _console_otp_sender(phone: str, code: str, purpose: str) -> None:
 class JourneyEngine:
     def __init__(self, db_url: str | None = None, twin: TwinClient | None = None,
                  now: Callable[[], datetime] = real_now_ist,
-                 otp_sender: Callable[[str, str, str], None] | None = None):
+                 otp_sender: Callable[[str, str, str], None] | None = None, *,
+                 skip_demo_registration_otp: bool = False):
         self.engine: Engine = store.open_store(db_url or os.getenv("JOURNEY_DB_URL", "sqlite:///./journey.db"))
+        self.read_engine = (self.engine.execution_options(isolation_level="AUTOCOMMIT")
+                            if self.engine.dialect.name == "postgresql" else self.engine)
         self.twin = twin or TwinClient()
         self.now = now
+        self.voice = VoiceState(self.engine, now)
         self._otp_sender = otp_sender or _console_otp_sender
+        self._skip_demo_registration_otp = skip_demo_registration_otp
         self._salt = os.getenv("PHI_HASH_SALT", "sahay-dev-salt-change-me")
         # In-memory only (never written to the database): raw phones for callbacks,
         # names for redaction, registration drafts awaiting OTP / staff review.
@@ -216,7 +226,9 @@ class JourneyEngine:
                 "allowed_tools": self.allowed_tools(sid)}
 
     def allowed_tools(self, session_id: str) -> list[str]:
-        ctx = self._load_ctx(session_id)
+        return self._allowed_for(self._load_ctx(session_id))
+
+    def _allowed_for(self, ctx: Ctx) -> list[str]:
         if self._needs_reopen(ctx):
             ctx = self._as_reopened(ctx)
         return [name for name in TOOL_SPECS if self._precheck(ctx, name) is None]
@@ -224,7 +236,8 @@ class JourneyEngine:
     def tool_specs(self) -> dict[str, ToolSpec]:
         return dict(TOOL_SPECS)
 
-    def call(self, session_id: str, tool: str, args: dict | None = None, actor: str = "ai") -> dict:
+    def call(self, session_id: str, tool: str, args: dict | None = None, actor: str = "ai",
+             voice_epoch: int | None = None) -> dict:
         """Run one tool for the AI (or the Sentinel). Never raises: every outcome is a result dict."""
         if not isinstance(args, (dict, type(None))):
             return {"ok": False, "tool": tool, "error": {"code": "invalid_input", "message": "args must be an object"}}
@@ -240,7 +253,13 @@ class JourneyEngine:
             if self._needs_reopen(ctx) and tool != "end_call" and self._precheck(self._as_reopened(ctx), tool) is None:
                 # The call goes on after its journey closed (e.g. a cancellation): a new request is a new journey.
                 self._reopen(ctx)
+            ctx.voice_epoch = voice_epoch
             refusal = self._precheck(ctx, tool)
+            if refusal is None:
+                try:
+                    self.voice.check_tool(session_id, voice_epoch, tool)
+                except VoiceConflict as exc:
+                    refusal = ToolRefused(exc.code, str(exc))
             if refusal is None:
                 handler = getattr(self, f"_t_{tool}")
                 try:
@@ -275,7 +294,6 @@ class JourneyEngine:
             self._append(ctx.journey["id"], "tool_called", actor, {
                 "tool": tool, "ok": ok, "error": err.code if err else None, "args": self._redact(ctx, args),
                 "session_id": ctx.session["id"]})
-            ctx.journey = self.journey(ctx.journey["id"])
             return self._result(ctx, tool, ok, data, err)
 
     # ============================================================== human & system actions
@@ -373,16 +391,93 @@ class JourneyEngine:
         The agent reads this at the start of every turn: staff may have changed things from the
         dashboard in between (resolved an escalation, lowered urgency, decided a dedupe review).
         """
-        sess = self._session(session_id)
-        j = self.journey(sess["journey_id"])
+        ctx = self._load_ctx(session_id)
+        sess, j = ctx.session, ctx.journey
         return {"journey": {"id": j["id"], "state": j["state"], "urgency": Urgency(j["urgency"]).name,
                             "escalated": bool(j["escalated"])},
                 "session": {"id": sess["id"], "level": Level(sess["level"]).name, "relation": sess["relation"],
                             "ended": sess["ended_at"] is not None},
-                "allowed_tools": self.allowed_tools(session_id) if sess["ended_at"] is None else []}
+                "allowed_tools": self._allowed_for(ctx) if sess["ended_at"] is None else []}
+
+    def staff_patient_history(self, session_id: str, *, limit: int, offset: int) -> dict:
+        session = self._session(session_id)
+        with self._journey_lock(session["journey_id"]):
+            session = self._session(session_id)
+            journey = self.journey(session["journey_id"])
+            ref = session["patient_ref"]
+            if (session["ended_at"] is not None or Level(session["level"]) < Level.MEDIUM
+                    or not ref or ref != journey["patient_ref"]):
+                raise ToolRefused("verification_required", "Patient history requires an active, verified session.")
+            self._append(journey["id"], "staff_patient_history_access", "human", {"session_id": session_id})
+            return self.twin.patient_history(ref, limit=limit, offset=offset, scope="staff")
 
     SAFETY_KINDS = frozenset({"red_flag", "human_requested", "recording_declined", "injection_attempt",
-                              "reply_blocked", "llm_failure", "confirmation_blocked", "internal_text_dropped"})
+                              "reply_blocked", "llm_failure", "confirmation_blocked", "internal_text_dropped",
+                              "knowledge_answered", "knowledge_gap", "voice_handoff", "voice_room", "voice_timing",
+                              "audio_distress", "conversation_distress", "private_briefing"})
+
+    def request_acoustic_nurse(self, session_id: str, breath_events: int, voiced_ms: int) -> dict:
+        return self._request_voice_nurse(session_id, "audio_distress",
+                                         "Audio cue: repeated breath-like sounds during speech. Nurse review requested.",
+                                         {"breath_events": breath_events, "voiced_ms": voiced_ms, "route": "nurse"})
+
+    def request_conversation_nurse(self, session_id: str, cue: str, symptom_turns: int,
+                                   help_turns: int, emotion_supported: bool) -> dict:
+        reasons = {
+            "reported_worsening": "Caller reported worsening after mentioning symptoms.",
+            "repeated_help_after_symptom": "Caller repeatedly asked for help after mentioning symptoms.",
+            "vocal_fear_with_symptoms": "A vocal distress cue accompanied repeated symptom-related speech.",
+        }
+        return self._request_voice_nurse(session_id, "conversation_distress", reasons[cue], {
+            "cue": cue, "symptom_turns": symptom_turns, "help_turns": help_turns,
+            "emotion_supported": emotion_supported,
+        })
+
+    def request_classifier_nurse(self, session_id: str, label: str, source: str = "dialogue") -> dict:
+        return self._request_voice_nurse(session_id, "red_flag",
+                                         "The language safety classifier flagged this turn for nurse review.", {
+            "flag": "l2_classifier", "model_label": label, "tier": "URGENT", "route": "TRIAGE_NURSE",
+            "source": source,
+        })
+
+    def request_transcript_safety(self, session_id: str, text: str) -> dict:
+        from safety.lexicon import top_flag
+
+        flag = top_flag(text)
+        if not flag:
+            return {"matched": False, "queued": False}
+        session = self._session(session_id)
+        with self._journey_lock(session["journey_id"]):
+            journey = self.journey(session["journey_id"])
+            if session["ended_at"] is not None:
+                return {"matched": True, "queued": False}
+            if journey["escalated"] and journey["urgency"] >= Urgency[flag.tier]:
+                return {"matched": True, "queued": True}
+            reason = f"Safety sentinel: caller reported {flag.id.replace('_', ' ')}"
+            self.voice.request(session_id)
+            self.record_safety(session_id, "red_flag", {
+                "flag": flag.id, "tier": flag.tier, "route": flag.route, "matched": flag.matched,
+            })
+            self.call(session_id, "escalate", {"urgency": flag.tier, "reason": reason, "verbatim": text},
+                      actor="sentinel")
+            desk = "emergency" if flag.route == "EMERGENCY_DESK" else "nurse"
+            result = self.call(session_id, "transfer_to_human", {"reason": reason, "desk": desk}, actor="sentinel")
+            if not result["ok"]:
+                self.call(session_id, "create_callback", {"reason": reason, "urgency": flag.tier}, actor="sentinel")
+            return {"matched": True, "queued": result["ok"]}
+
+    def _request_voice_nurse(self, session_id: str, kind: str, reason: str, evidence: dict) -> dict:
+        """Freeze pending writes before queueing staff review, independently of dialogue."""
+        if not self.voice.request(session_id):
+            return {"requested": False}
+        session = self._session(session_id)
+        with self._journey_lock(session["journey_id"]):
+            self.record_safety(session_id, kind, evidence)
+            # Preserve a more serious handoff if transcript rules have already raised it.
+            if self.journey(session["journey_id"])["urgency"] < Urgency.EMERGENCY:
+                self.call(session_id, "escalate", {"urgency": "URGENT", "reason": reason}, actor="sentinel")
+                self.call(session_id, "transfer_to_human", {"reason": reason, "desk": "nurse"}, actor="sentinel")
+        return {"requested": True}
 
     def record_safety(self, session_id: str, kind: str, data: dict | None = None, actor: str = "sentinel") -> dict:
         """Log a Safety Sentinel event (L1 hit, blocked reply, injection attempt...) into the audit chain."""
@@ -400,7 +495,7 @@ class JourneyEngine:
     # ============================================================== reads
 
     def journey(self, journey_id: str) -> dict:
-        with self.engine.connect() as conn:
+        with self.read_engine.connect() as conn:
             row = conn.execute(select(store.journeys).where(store.journeys.c.id == journey_id)).mappings().first()
         if row is None:
             raise KeyError(journey_id)
@@ -414,9 +509,17 @@ class JourneyEngine:
 
     def verify_chain(self, journey_id: str) -> chain.ChainReport:
         with self.engine.connect() as conn:
+            if self.engine.dialect.name == "postgresql":
+                conn = conn.execution_options(isolation_level="REPEATABLE READ")
             rows = conn.execute(select(store.journey_events).where(store.journey_events.c.journey_id == journey_id)
                                 .order_by(store.journey_events.c.id)).mappings().all()
-        return chain.verify(rows)
+            head = conn.execute(select(store.journeys.c.last_seq, store.journeys.c.last_hash)
+                                .where(store.journeys.c.id == journey_id)).one()
+        report = chain.verify(rows)
+        tail = rows[-1]["hash"] if rows else chain.GENESIS
+        if report.ok and (head.last_seq != len(rows) or head.last_hash != tail):
+            return chain.ChainReport(False, len(rows), len(rows) + 1, "stored chain head does not match events")
+        return report
 
     def task(self, task_id: str) -> dict:
         with self.engine.connect() as conn:
@@ -472,7 +575,7 @@ class JourneyEngine:
         return {"relation": relation, "proxy": relation != "self", "verification_reset": reset, "note": note}
 
     def _t_verify_identity(self, ctx: Ctx, name: str, birth_date: str | None = None, birth_year: int | None = None,
-                           postal_code: str | None = None) -> dict:
+                           postal_code: str | None = None, include_upcoming: bool = True) -> dict:
         lock = self._lock_until(f"verify:{ctx.session['phone_hash']}")
         if lock:
             raise ToolRefused("locked", "Too many failed attempts. Offer to transfer the caller to staff.",
@@ -483,14 +586,15 @@ class JourneyEngine:
                 dob = date.fromisoformat(birth_date)
             except ValueError:
                 raise invalid("birth_date must be YYYY-MM-DD")
-        elif not (birth_year and postal_code):
+        elif not (birth_year and 1 <= birth_year <= 9998 and postal_code):
             raise invalid("Need date of birth, or birth year plus PIN code")
         if not name or len(name.strip()) < 2:
             raise invalid("Need the patient's full name")
 
         # Search results already carry the full record; only the caller-ID matches need fetching.
         people: dict[str, dict] = {c["patient"]["id"]: c["patient"] for c in self.twin.search_patients(
-            name=name, birth_date=dob.isoformat() if dob else None)}
+            name=name, birth_date=dob.isoformat() if dob else None, birth_year=birth_year if not dob else None,
+            postal_code=postal_code if not dob else None, identity_only=True)}
         for ref in json.loads(ctx.session["soft_candidates"]):
             if ref not in people:
                 people[ref] = self.twin.patient(ref)
@@ -523,8 +627,9 @@ class JourneyEngine:
                               attempts_left=MAX_VERIFY_FAILURES - failures)
 
         p, given, family = matches[0]
-        self._names.setdefault(ctx.session["id"], set()).update({given, family})
         ref = p["id"]
+        appointment_count = sum(a["status"] == "booked" for a in self.twin.appointments(ref)) if include_upcoming else None
+        self._names.setdefault(ctx.session["id"], set()).update({given, family})
         self._attach_journey(ctx, ref)
         if ctx.state in (S.CONTACT, S.INFO_ONLY):
             self._move(ctx, S.IDENTIFYING, "ai", "verifying")
@@ -538,10 +643,9 @@ class JourneyEngine:
         self._update_session(ctx, level=int(new_level), patient_ref=ref, verify_failures=0, **extra)
         self._append(ctx.journey["id"], "verification_changed", "ai", {
             "level": new_level.name, "patient_ref": ref, "relation": ctx.session["relation"]})
-        upcoming = [a for a in self.twin.appointments(ref) if a["status"] == "booked"]
         return {"verified": True, "patient_ref": ref, "first_name": given, "level": new_level.name,
                 "calling_for": "self" if ctx.session["relation"] == "self" else f"patient (caller is {ctx.session['relation']})",
-                "upcoming_appointments": len(upcoming), "journey_id": ctx.journey["id"], "state": ctx.journey["state"]}
+                "upcoming_appointments": appointment_count, "journey_id": ctx.journey["id"], "state": ctx.journey["state"]}
 
     def _t_send_otp(self, ctx: Ctx) -> dict:
         if ctx.session["otps_sent"] >= MAX_OTPS_PER_SESSION:
@@ -583,15 +687,7 @@ class JourneyEngine:
         self._update_session(ctx, otp_hash=None, otp_expires_at=None)
         draft = self._drafts.get(ctx.journey["id"]) if ctx.state == S.REGISTERING else None
         if draft:
-            p = self.twin.register(**{k: v for k, v in draft.items() if v is not None})
-            ref = p["id"]
-            self._drafts.pop(ctx.journey["id"], None)
-            self._update_journey(ctx.journey["id"], patient_ref=ref)
-            ctx.journey["patient_ref"] = ref
-            self._move(ctx, S.VERIFIED, "ai", "new patient registered, phone confirmed by code")
-            self._update_session(ctx, level=int(Level.STRONG), patient_ref=ref)
-            self._append(ctx.journey["id"], "patient_registered", "system", {"patient_ref": ref})
-            return {"verified": True, "level": Level.STRONG.name, "patient_ref": ref, "registered": True}
+            return self._complete_registration(ctx, draft, phone_verified=True)
         # STRONG only if the code went to this patient's registered number (not a number the caller gave)
         ref = ctx.session["patient_ref"]
         registered = self.twin.patient(ref)["telecom"][0]["value"] if ref and ctx.level >= Level.MEDIUM else None
@@ -601,6 +697,21 @@ class JourneyEngine:
         self._update_session(ctx, level=int(Level.STRONG))
         self._append(ctx.journey["id"], "verification_changed", "ai", {"level": Level.STRONG.name})
         return {"verified": True, "level": Level.STRONG.name}
+
+    def _complete_registration(self, ctx: Ctx, draft: dict, *, phone_verified: bool) -> dict:
+        patient = self.twin.register(**{key: value for key, value in draft.items() if value is not None})
+        ref = patient["id"]
+        level = Level.STRONG if phone_verified else Level.MEDIUM
+        self._drafts.pop(ctx.journey["id"], None)
+        self._update_journey(ctx.journey["id"], patient_ref=ref)
+        ctx.journey["patient_ref"] = ref
+        reason = "new patient registered, phone confirmed by code" if phone_verified else "demo registration confirmed"
+        self._move(ctx, S.VERIFIED, "ai", reason)
+        self._update_session(ctx, level=int(level), patient_ref=ref,
+                             otp_hash=None, otp_expires_at=None, otp_phone_hash=None)
+        self._append(ctx.journey["id"], "patient_registered", "system",
+                     {"patient_ref": ref, "phone_verified": phone_verified})
+        return {"verified": True, "level": level.name, "patient_ref": ref, "registered": True}
 
     def _t_register_patient(self, ctx: Ctx, given: str, family: str, gender: str, birth_date: str, phone: str,
                             postal_code: str | None = None, language: str | None = None,
@@ -653,6 +764,9 @@ class JourneyEngine:
                                          "similarity": {r: s for r, s in possible}})
             return {"status": "needs_staff_review", "task_id": task_id,
                     "say": "We may already have a record for you. Our front desk will confirm and call you back shortly."}
+        if (self._skip_demo_registration_otp and ctx.voice_epoch is not None
+                and self.voice.get(session_id=ctx.session["id"])):
+            return self._complete_registration(ctx, draft, phone_verified=False)
         self._drafts[ctx.journey["id"]] = draft
         sent = self._t_send_otp(ctx)
         return {"status": "otp_sent", **sent,
@@ -674,7 +788,21 @@ class JourneyEngine:
     # ============================================================== tools: booking
 
     def _t_start_booking(self, ctx: Ctx, reason: str, department_id: str | None = None,
-                         practitioner_id: str | None = None) -> dict:
+                         practitioner_id: str | None = None, restart: bool = False) -> dict:
+        in_progress = ctx.state in _BOOKING_IN_PROGRESS
+        if in_progress and not restart:
+            raise ToolRefused("booking_in_progress", "Ask if they want to continue or explicitly start a new booking.")
+        if in_progress:
+            calls, sessions = store.voice_calls, store.sessions
+            with self.read_engine.connect() as conn:
+                pending = conn.execute(
+                    select(calls.c.session_id).join(sessions, sessions.c.id == calls.c.session_id).where(
+                        sessions.c.journey_id == ctx.journey["id"],
+                        calls.c.write_status.in_(("dispatching", "unknown")),
+                    ).limit(1)
+                ).scalar()
+            if pending:
+                raise ToolRefused("booking_pending", "Staff need to confirm the previous booking outcome first.")
         if practitioner_id:
             try:
                 doc = self.twin.practitioner(practitioner_id)
@@ -685,6 +813,8 @@ class JourneyEngine:
             department_id = doc["department"]["id"]
         elif department_id and department_id.upper() not in self._departments():
             raise ToolRefused("not_found", "No such department. Use list_departments.")
+        if in_progress and (hold := ctx.context.get("hold")):
+            self.twin.release(hold["id"])
         ctx.context.update(mode="new", appointment_id=None, hold=None, offered={},
                            intake={"reason": redact_text(reason, self._known_names(ctx)),
                                    "department_id": department_id.upper() if department_id else None,
@@ -756,13 +886,20 @@ class JourneyEngine:
         if not patient_ref or (ctx.journey["patient_ref"] and patient_ref != ctx.journey["patient_ref"]):
             raise ToolRefused("verification_required", "Verify the patient first.", needed_level=Level.MEDIUM.name)
         mode = ctx.context.get("mode", "new")
+        sid, hold_id = ctx.session["id"], hold["id"]
+        try:
+            tracked = self.voice.dispatch_booking(sid, ctx.voice_epoch, hold_id)
+        except VoiceConflict as exc:
+            raise ToolRefused(exc.code, str(exc)) from exc
         try:
             if mode == "reschedule":
                 appt = self.twin.reschedule(ctx.context["appointment_id"], hold["id"])
             else:
                 appt = self.twin.book(hold["id"], patient_ref, (ctx.context.get("intake") or {}).get("reason"))
-        except TwinError as e:
-            if e.code in ("hold_expired", "hold_used", "slot_taken"):
+        except Exception as e:
+            if tracked:
+                self.voice.booking_result(sid, hold_id, "refused" if isinstance(e, TwinError) else "unknown")
+            if isinstance(e, TwinError) and e.code in ("hold_expired", "hold_used", "slot_taken"):
                 (ctx.context.get("offered") or {}).pop(hold["slot_id"], None)
                 ctx.context["hold"] = None
                 self._move(ctx, S.SLOT_SEARCH, "ai", e.code)
@@ -770,6 +907,8 @@ class JourneyEngine:
                        "slot_taken": "Someone else just took that slot. Apologise and offer the next options."}
                 raise ToolRefused(e.code, msg.get(e.code, "That slot can't be booked now. Offer other options."))
             raise
+        if tracked:
+            self.voice.booking_result(sid, hold_id, "committed")
         offered = ctx.context.get("offered") or {}
         o = offered.get(hold["slot_id"], {})
         ctx.context.update(appointment_id=appt["id"], hold=None, offered={})
@@ -837,6 +976,12 @@ class JourneyEngine:
                            "payer": i["payer"], "insurance_status": i["insuranceStatus"]}
                           for i in self.twin.invoices(ctx.session["patient_ref"])]}
 
+    def _t_get_visit_history(self, ctx: Ctx) -> dict:
+        self._no_proxy(ctx, "visit history")
+        if not ctx.session["patient_ref"]:
+            raise ToolRefused("verification_required", "Verify the patient before sharing visit information.")
+        return self.twin.patient_history(ctx.session["patient_ref"], limit=5)["visits"]
+
     # ============================================================== tools: always available
 
     def _t_create_callback(self, ctx: Ctx, reason: str, urgency: str = "ROUTINE") -> dict:
@@ -876,6 +1021,7 @@ class JourneyEngine:
     def _t_transfer_to_human(self, ctx: Ctx, reason: str, desk: str = "front_desk") -> dict:
         u = Urgency(ctx.journey["urgency"])
         task_id = self._create_task(ctx, "transfer", u, reason, {"desk": desk})
+        self.voice.request(ctx.session["id"])
         return {"status": "transfer_requested", "task_id": task_id, "desk": desk}
 
     def _t_end_call(self, ctx: Ctx, summary: str | None = None) -> dict:
@@ -906,24 +1052,30 @@ class JourneyEngine:
         return None
 
     def _result(self, ctx: Ctx, tool: str, ok: bool, data: Any, err: ToolRefused | None) -> dict:
-        sess = self._session(ctx.session["id"])
-        j = self.journey(sess["journey_id"])
+        current = self._load_ctx(ctx.session["id"])
+        sess, j = current.session, current.journey
         return {
             "ok": ok, "tool": tool, "data": data, "error": err.as_dict() if err else None,
             "journey": {"id": j["id"], "state": j["state"], "urgency": Urgency(j["urgency"]).name,
                         "escalated": bool(j["escalated"])},
             "session": {"id": sess["id"], "level": Level(sess["level"]).name, "relation": sess["relation"],
                         "ended": sess["ended_at"] is not None},
-            "allowed_tools": self.allowed_tools(sess["id"]) if sess["ended_at"] is None else [],
+            "allowed_tools": self._allowed_for(current) if sess["ended_at"] is None else [],
         }
 
     def _load_ctx(self, session_id: str) -> Ctx:
-        sess = self._session(session_id)
-        j = self.journey(sess["journey_id"])
+        sessions, journeys = store.sessions, store.journeys
+        query = select(sessions, journeys).join(journeys, sessions.c.journey_id == journeys.c.id)
+        with self.read_engine.connect() as conn:
+            row = conn.execute(query.where(sessions.c.id == session_id)).mappings().first()
+        if row is None:
+            raise KeyError(session_id)
+        sess = {column.key: row[column] for column in sessions.c}
+        j = {column.key: row[column] for column in journeys.c}
         return Ctx(sess, j, json.loads(j["context"] or "{}"), j["context"] or "{}")
 
     def _session(self, session_id: str) -> dict:
-        with self.engine.connect() as conn:
+        with self.read_engine.connect() as conn:
             row = conn.execute(select(store.sessions).where(store.sessions.c.id == session_id)).mappings().first()
         if row is None:
             raise KeyError(session_id)
@@ -955,8 +1107,8 @@ class JourneyEngine:
                 journey_id=journey_id, seq=seq, ts=ts, type=type_, actor=actor, payload=chain.canonical(clean),
                 prev_hash=j["last_hash"], hash=h))
             values = {"last_seq": seq, "last_hash": h, "updated_at": now, **(updates or {})}
-            conn.execute(update(store.journeys).where(store.journeys.c.id == journey_id).values(**values))
-            row = conn.execute(select(store.journeys).where(store.journeys.c.id == journey_id)).mappings().one()
+            row = conn.execute(update(store.journeys).where(store.journeys.c.id == journey_id)
+                               .values(**values).returning(store.journeys)).mappings().one()
         return dict(row)
 
     def _move(self, ctx: Ctx, dst: State, actor: str, why: str) -> None:

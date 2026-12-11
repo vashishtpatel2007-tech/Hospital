@@ -57,6 +57,7 @@ def live(tmp_path_factory):
     base = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "TMPDIR", "SYSTEMROOT")}
     env = base | {"ANTHROPIC_API_KEY": "", "TWIN_DB_URL": f"sqlite:///{d}/twin.db", "TWIN_URL": twin_url, "JOURNEY_URL": journey_url,
                   "JOURNEY_DB_URL": f"sqlite:///{d}/journey.db", "PHI_HASH_SALT": "live-test-salt",
+                  "SAHAY_MANAGED_POSTGRES": "0", "SAHAY_TWIN_SERVICE_KEY": "", "SAHAY_POLICY_FILE": "",
                   "PYTHONUNBUFFERED": "1"}
     procs = []
     logs = {}
@@ -165,9 +166,10 @@ def test_emergency_and_human_exit_through_three_processes(live, tmp_path):
     port.close()
 
 
-def test_textchat_refuses_cleanly_without_a_key(live):
-    env = live["env"] | {"ANTHROPIC_API_KEY": ""}  # set-but-empty: a key in the developer's .env can't fill it in
+@pytest.mark.parametrize(("provider", "key"), [("anthropic", "ANTHROPIC_API_KEY"), ("ollama", "OLLAMA_API_KEY")])
+def test_textchat_refuses_cleanly_without_a_key(live, provider, key):
+    env = live["env"] | {"AGENT_PROVIDER": provider, key: "", "OLLAMA_BASE_URL": "https://ollama.com"}
     r = subprocess.run([PY, "-m", "agent.textchat", "--phone", "+919845012345"], cwd=live["dir"], env=env | {
         "PYTHONPATH": str(ROOT)}, capture_output=True, text=True, timeout=60, input="")
-    assert r.returncode == 1 and "ANTHROPIC_API_KEY is not set" in r.stderr + r.stdout
+    assert r.returncode == 1 and f"{key} is not set" in r.stderr + r.stdout
     assert "Traceback" not in r.stderr

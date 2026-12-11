@@ -13,7 +13,7 @@ import os
 import random
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import Engine, insert
+from sqlalchemy import Engine, insert, select, text
 
 from . import db
 
@@ -259,6 +259,11 @@ def build(today: date, now: datetime) -> dict[str, list[dict]]:
                 reason="Consultation", cancel_reason=None, rescheduled_from=None, token=None, arrived_at=None,
                 created_at=start - timedelta(days=3)))
     rows["appointments"] = appts
+    rows["encounters"] = [
+        dict(id="E-" + a["id"][2:], patient_id=a["patient_id"], appointment_id=a["id"],
+             practitioner_id=a["practitioner_id"], occurred_at=a["start"], summary="Completed outpatient consultation.")
+        for a in appts if a["status"] == "fulfilled"
+    ]
 
     # ---- reports (status only)
     reports: list[dict] = []
@@ -302,19 +307,37 @@ def reset(engine: Engine, today: date, now: datetime) -> dict[str, int]:
     """Drop everything, recreate tables, insert fresh seed data. Returns row counts."""
     db.metadata.drop_all(engine)
     db.metadata.create_all(engine)
-    rows = build(today, now)
-    order = ["departments", "practitioners", "patients", "slots", "appointments", "reports", "invoices"]
     with engine.begin() as conn:
-        for name in order:
-            if rows[name]:
-                conn.execute(insert(db.metadata.tables[name]), rows[name])
+        counts = _insert_seed(conn, today, now)
+    # Preserve the legacy reset response.
+    counts.pop("encounters")
+    return counts
+
+
+def _insert_seed(conn, today: date, now: datetime) -> dict[str, int]:
+    rows = build(today, now)
+    order = ("departments", "practitioners", "patients", "slots", "appointments", "reports", "invoices", "encounters")
+    for name in order:
+        if rows[name]:
+            conn.execute(insert(db.metadata.tables[name]), rows[name])
     return {name: len(rows[name]) for name in order}
+
+
+def seed_managed_demo(engine: Engine, today: date, now: datetime) -> dict[str, int]:
+    """Insert the synthetic demo only into an empty migrated database."""
+    with engine.begin() as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(581761374)"))
+        tables = ("patients", "departments", "practitioners", "slots", "appointments", "reports", "invoices", "encounters")
+        if any(conn.execute(select(db.metadata.tables[name].c.id).limit(1)).first() for name in tables):
+            return {}
+        return _insert_seed(conn, today, now)
 
 
 def ensure_seeded(engine: Engine, today: date, now: datetime) -> None:
     from sqlalchemy import inspect, select, func
 
     if inspect(engine).has_table("patients"):
+        db.encounters.create(engine, checkfirst=True)
         with engine.connect() as conn:
             if conn.execute(select(func.count()).select_from(db.patients)).scalar():
                 return
@@ -325,15 +348,22 @@ if __name__ == "__main__":
     from dotenv import load_dotenv
 
     from .state import real_now_ist
+    from core.db import managed_postgres, require_schema
 
     load_dotenv()
     ap = argparse.ArgumentParser()
     ap.add_argument("--reset", action="store_true", help="wipe and reseed")
     args = ap.parse_args()
     url = os.getenv("TWIN_DB_URL", "sqlite:///./twin.db")
-    eng = db.make_engine(url)
+    managed = managed_postgres()
+    eng = db.make_engine(url, schema="sahay_hospital" if managed else None)
     now = real_now_ist()
-    if args.reset:
+    if managed:
+        if args.reset:
+            ap.error("Managed PostgreSQL cannot be reset by the demo seeder.")
+        require_schema(eng, "encounters")
+        print(seed_managed_demo(eng, now.date(), now) or "Existing data kept.")
+    elif args.reset:
         print(reset(eng, now.date(), now))
     else:
         ensure_seeded(eng, now.date(), now)

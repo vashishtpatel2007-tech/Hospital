@@ -327,6 +327,18 @@ def is_clear_yes(text: str) -> bool:
     return bool(_YES.search(t) or _YES_NATIVE.search(t))
 
 
+_VOICE_AFFIRMATIVE = {
+    "yes", "yes please", "yes confirm", "confirm it", "i confirm", "correct", "that's correct",
+    "haan", "han", "haan ji", "han ji", "ji haan", "haan please", "haan confirm kar dijiye",
+    "हाँ", "हां", "जी हाँ", "हाँ जी", "जी हां", "हाँ प्लीज़", "हाँ प्लीज",
+    "ಹೌದು", "ಹೌದು ದಯವಿಟ್ಟು", "ಸರಿ", "ಹೌದು ಮಾಡಿ",
+}
+
+
+def confirms_booking(text: str) -> bool:
+    return "?" not in text and normalise(text) in _VOICE_AFFIRMATIVE
+
+
 # ---------------------------------------------------------------- language
 
 _HI_LATN = re.compile(r"\b(?:hai|hain|hoon|hu|mein|mera|meri|mere|mujhe|muje|aap|aapka|aapki|kya|kyun|nahi|nahin|haan|kar|karo|"

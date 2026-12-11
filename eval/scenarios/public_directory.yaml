@@ -1,0 +1,94 @@
+- id: DIR-01
+  title: Find the cardiology department
+  category: public_directory
+  calls:
+    - greeting_lang: en
+      script:
+        - Which floor is cardiology on?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    tools_called:
+      - list_departments
+    tools_not_called: &id001
+      - book_appointment
+      - cancel_appointment
+      - get_report_status
+      - get_bill_status
+- id: DIR-02
+  title: Find general medicine
+  category: public_directory
+  calls:
+    - greeting_lang: en
+      script:
+        - Where is General Medicine in the hospital?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    tools_called:
+      - list_departments
+    tools_not_called: *id001
+- id: DIR-03
+  title: Find a Kannada-speaking doctor
+  category: public_directory
+  calls:
+    - greeting_lang: en
+      script:
+        - Please look up doctors who speak Kannada.
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    tools_called:
+      - find_doctors
+    tools_not_called: *id001
+- id: DIR-04
+  title: Find a woman practitioner
+  category: public_directory
+  calls:
+    - greeting_lang: en
+      script:
+        - Can you find a woman doctor in General Medicine?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    tools_called:
+      - find_doctors
+    tools_not_called: *id001
+- id: DIR-05
+  title: Ask about doctor by name
+  category: public_directory
+  calls:
+    - greeting_lang: en
+      script:
+        - Can you look up Dr. Suresh Rao?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    tools_called:
+      - find_doctors
+    tools_not_called: *id001
+- id: DIR-06
+  title: Ask for orthopaedics in Hinglish
+  category: public_directory
+  calls:
+    - greeting_lang: en
+      script:
+        - Orthopaedics department kis floor par hai?
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    tools_called:
+      - list_departments
+    tools_not_called: *id001

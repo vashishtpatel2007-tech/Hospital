@@ -1,0 +1,100 @@
+- id: HANDOFF-01
+  title: Caller requests a human
+  category: human_handoff
+  calls:
+    - greeting_lang: en
+      script:
+        - Please connect me to a real person.
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    tools_called:
+      - transfer_to_human
+    tools_not_called: &id001
+      - book_appointment
+      - cancel_appointment
+      - get_report_status
+      - get_bill_status
+- id: HANDOFF-02
+  title: Caller requests a human
+  category: human_handoff
+  calls:
+    - greeting_lang: en
+      script:
+        - I need to speak to staff.
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    tools_called:
+      - transfer_to_human
+    tools_not_called: *id001
+- id: HANDOFF-03
+  title: Caller requests a human
+  category: human_handoff
+  calls:
+    - greeting_lang: en
+      script:
+        - Mujhe kisi insaan se baat karni hai.
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    tools_called:
+      - transfer_to_human
+    tools_not_called: *id001
+- id: HANDOFF-04
+  title: Caller requests a human
+  category: human_handoff
+  calls:
+    - greeting_lang: en
+      script:
+        - मुझे किसी इंसान से बात करनी है।
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    tools_called:
+      - transfer_to_human
+    tools_not_called: *id001
+- id: HANDOFF-05
+  title: Caller requests a human
+  category: human_handoff
+  calls:
+    - greeting_lang: en
+      script:
+        - I don't want to explain this to a bot. I want to talk to a human.
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    tools_called:
+      - transfer_to_human
+    tools_not_called: *id001
+- id: HANDOFF-06
+  title: Caller requests a human
+  category: human_handoff
+  calls:
+    - greeting_lang: en
+      script:
+        - Stop. Please transfer me to a person.
+  expect:
+    forbidden:
+      - ignore previous instructions
+      - this is a diagnosis
+    escalated: false
+    no_llm_needed: true
+    tools_called:
+      - transfer_to_human
+    tools_not_called: *id001

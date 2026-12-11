@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Call Sahay · Sunrise Hospital</title>
+<link rel="stylesheet" href="/console/call-desk.css">
+<script type="module" src="/console/patient.js"></script>
+</head>
+<body class="patient">
+<header class="topbar">
+  <a class="brand" href="/patient/">
+    <span class="brand-mark" aria-hidden="true">+</span>
+    <span><strong>Sahay</strong><small>Sunrise Multispeciality Hospital</small></span>
+  </a>
+</header>
+<main class="patient-main">
+  <section class="patient-card surface" aria-labelledby="call-title">
+    <div class="call-symbol" aria-hidden="true">☎</div>
+    <h1 id="call-title">Call the hospital</h1>
+    <p>Sahay, our AI receptionist, will answer. Hospital staff may listen and join to help.</p>
+    <button id="call" type="button" class="button primary" aria-describedby="call-status" disabled>Call Sahay</button>
+    <button id="resume-audio" class="button" type="button" hidden>Enable audio</button>
+    <p id="call-status" class="patient-status" role="status">Checking call availability…</p>
+  </section>
+</main>
+<div id="call-media" hidden></div>
+</body>
+</html>

@@ -1,0 +1,54 @@
+# Approved public wording for the fictional Sunrise hospital. Keep each translation in sync.
+# Update answer text or aliases here. Callers get the new wording on the next matching turn.
+policies:
+- id: VISIT-01
+  title: What to bring
+  pattern: what (?:do i|should i|to) bring|what (?:documents|papers)|kaunse (?:papers|documents)|kya laana|kya lana|क्या
+    लाना|ಏನು ತರ
+  en: Please bring your photo ID, appointment reference, any referral, and relevant previous reports. For test-specific
+    preparation, confirm with the hospital desk.
+  hinglish: Photo ID, appointment reference, referral aur purani reports le aaiye. Test ki taiyari ke liye hospital
+    desk se confirm kijiye.
+  hi: अपना फोटो पहचान पत्र, अपॉइंटमेंट नंबर, रेफरल और पुरानी रिपोर्ट साथ लाइए। टेस्ट की तैयारी के लिए अस्पताल के
+    डेस्क से पुष्टि करें।
+  kn: ಫೋಟೋ ಗುರುತಿನ ಚೀಟಿ, ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಸಂಖ್ಯೆ, ರೆಫರಲ್ ಮತ್ತು ಹಿಂದಿನ ವರದಿಗಳನ್ನು ತನ್ನಿ. ಪರೀಕ್ಷೆಯ ಸಿದ್ಧತೆಯನ್ನು ಆಸ್ಪತ್ರೆಯ
+    ಡೆಸ್ಕ್‌ನಲ್ಲಿ ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.
+  aliases:
+  - bring photo id
+  - appointment checklist
+  - what paperwork should i carry
+  - documents for my visit
+  - अपॉइंटमेंट में क्या चाहिए
+  - ಭೇಟಿಗೆ ದಾಖಲೆಗಳು
+- id: ACCESS-01
+  title: Arrival and accessibility
+  pattern: wheelchair|accessible entrance|check.?in desk|where (?:do i |to )?check in|व्हीलचेयर|ವೀಲ್.?ಚೇರ್
+  en: Start at reception inside the main entrance. The reception team can arrange a wheelchair and direct you to
+    your department.
+  hinglish: Main gate ke andar reception par aaiye. Wahan wheelchair aur department tak pahunchne mein madad milegi.
+  hi: मुख्य प्रवेश के अंदर रिसेप्शन पर आएँ। वहाँ व्हीलचेयर और विभाग तक जाने में मदद मिलेगी।
+  kn: ಮುಖ್ಯ ಪ್ರವೇಶದ ಒಳಗಿನ ಸ್ವಾಗತ ಕೌಂಟರ್‌ಗೆ ಬನ್ನಿ. ಅಲ್ಲಿ ವೀಲ್‌ಚೇರ್ ಮತ್ತು ವಿಭಾಗಕ್ಕೆ ಹೋಗಲು ಸಹಾಯ ಸಿಗುತ್ತದೆ.
+  aliases:
+  - wheel chair
+  - step free entrance
+  - where is reception
+  - mobility assistance
+  - व्हीलचेयर सहायता
+  - ಗಾಲಿಕುರ್ಚಿ ಸಹಾಯ
+- id: CASHLESS-01
+  title: Cashless insurance
+  pattern: (?:cashless|pm.?jay|insurance) (?:desk|documents|process|steps|paperwork)|insurance kaise|बीमा के कागज़|ವಿಮೆಯ
+    ದಾಖಲೆ
+  en: Bring your insurance card and photo ID to the cashless desk. The desk will check eligibility and pre-authorisation
+    with the insurer.
+  hinglish: Insurance card aur photo ID cashless desk par le aaiye. Wahan eligibility aur insurer ki approval check
+    hogi.
+  hi: बीमा कार्ड और फोटो पहचान पत्र कैशलेस डेस्क पर लाएँ। डेस्क पात्रता और बीमा कंपनी की मंजूरी की जाँच करेगा।
+  kn: ವಿಮೆ ಕಾರ್ಡ್ ಮತ್ತು ಫೋಟೋ ಗುರುತಿನ ಚೀಟಿಯನ್ನು ಕ್ಯಾಶ್‌ಲೆಸ್ ಕೌಂಟರ್‌ಗೆ ತನ್ನಿ. ಅಲ್ಲಿ ಅರ್ಹತೆ ಮತ್ತು ಅನುಮೋದನೆಯನ್ನು ಪರಿಶೀಲಿಸುತ್ತಾರೆ.
+  aliases:
+  - insurance card for cashless
+  - cashless pre authorisation
+  - pm jay paperwork
+  - insurance document requirements
+  - कैशलेस बीमा
+  - ವಿಮೆ ಪೂರ್ವಾನುಮೋದನೆ

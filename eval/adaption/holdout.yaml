@@ -1,0 +1,17 @@
+# Handwritten smoke cases. Keep them out of uploads, augmentation and training.
+- {language: en, label: NONE, text: "Push my dermatology visit back two days, please."}
+- {language: en, label: NONE, text: "The pain is gone and I only need to know where I should check in."}
+- {language: en, label: URGENT, text: "The floor feels like it is tilting each time I try to stand up, and it keeps happening."}
+- {language: en, label: EMERGENCY, text: "I tried tapping her shoulder but she won't open her eyes or respond."}
+- {language: hi-en, label: NONE, text: "Please meri Friday wali booking cancel kar do, ab sab theek hai."}
+- {language: hi-en, label: NONE, text: "Agar future mein tabiyat kharab ho to reception ka number kya hai?"}
+- {language: hi-en, label: URGENT, text: "Main kursi se uth rahi hoon to baar baar balance ja raha hai, nurse se baat karni hai."}
+- {language: hi-en, label: EMERGENCY, text: "Meri behen achanak bilkul chup ho gayi hai, hilane par bhi jawab nahi de rahi."}
+- {language: hi, label: NONE, text: "मेरी पुरानी रिपोर्ट की कॉपी चाहिए, अभी तबीयत ठीक है।"}
+- {language: hi, label: NONE, text: "शुक्रवार की जगह सोमवार का समय मिल सकता है?"}
+- {language: hi, label: URGENT, text: "हर बार उठने पर चक्कर आता है, अभी किसी नर्स से बात करनी है।"}
+- {language: hi, label: EMERGENCY, text: "मेरी बहन कोई जवाब नहीं दे रही, छूने पर भी आँखें नहीं खोलती।"}
+- {language: kn, label: NONE, text: "ನನ್ನ ಹಳೆಯ ವರದಿಯ ಪ್ರತಿಯನ್ನು ಎಲ್ಲಿ ಪಡೆಯಬಹುದು?"}
+- {language: kn, label: NONE, text: "ನನಗೆ ಈಗ ಆರೋಗ್ಯ ಚೆನ್ನಾಗಿದೆ, ಭೇಟಿಯ ದಿನಾಂಕ ಮಾತ್ರ ಬದಲಾಯಿಸಿ."}
+- {language: kn, label: URGENT, text: "ಎದ್ದು ನಿಂತಾಗ ಮತ್ತೆ ಮತ್ತೆ ತಲೆ ಸುತ್ತುತ್ತಿದೆ, ಈಗ ನರ್ಸ್ ಬೇಕು."}
+- {language: kn, label: EMERGENCY, text: "ನನ್ನ ತಂಗಿ ಇದ್ದಕ್ಕಿದ್ದಂತೆ ಮೌನವಾಗಿದ್ದಾಳೆ, ಕರೆದರೂ ಅಥವಾ ಮುಟ್ಟಿದರೂ ಉತ್ತರಿಸುತ್ತಿಲ್ಲ."}

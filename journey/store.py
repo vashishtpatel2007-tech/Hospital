@@ -26,7 +26,7 @@ from sqlalchemy import (
     text,
 )
 
-from core.db import make_engine
+from core.db import make_engine, managed_postgres, require_schema
 
 metadata = MetaData()
 
@@ -84,6 +84,30 @@ sessions = Table(
     Column("ended_at", DateTime),
 )
 
+voice_calls = Table(
+    "voice_calls",
+    metadata,
+    Column("session_id", String, primary_key=True),
+    Column("room", String, nullable=False, unique=True),
+    Column("caller_identity", String, nullable=False),
+    Column("caller_receipt_hash", String, nullable=False),
+    Column("epoch", Integer, nullable=False),
+    Column("phase", String, nullable=False),
+    Column("review", Boolean, nullable=False),
+    Column("readback_epoch", Integer),
+    Column("readback_hold", String),
+    Column("readback_expires", DateTime),
+    Column("confirmed_hold", String),
+    Column("write_status", String),
+    Column("write_ref", String),
+    Column("handoff", String, nullable=False),
+    Column("staff_identity", String),
+    Column("staff_name", String),
+    Column("staff_receipt_hash", String),
+    Column("caller_heard", Boolean, nullable=False),
+    Column("staff_heard", Boolean, nullable=False),
+)
+
 tasks = Table(
     "tasks",
     metadata,
@@ -109,6 +133,16 @@ locks = Table(
     Column("reason", String, nullable=False),
 )
 
+demo_messages = Table(
+    "demo_messages",
+    metadata,
+    Column("journey_id", Text, primary_key=True),
+    Column("appointment_id", Text, primary_key=True),
+    Column("visit_at", Text, primary_key=True),
+    Column("kind", Text, primary_key=True),
+    Column("sent_at", Text, nullable=False),
+)
+
 # The event log is append-only at the database level too: UPDATE and DELETE are rejected.
 _APPEND_ONLY_SQLITE = [
     """CREATE TRIGGER IF NOT EXISTS journey_events_no_update BEFORE UPDATE ON journey_events
@@ -126,7 +160,12 @@ _APPEND_ONLY_POSTGRES = [
 
 
 def open_store(url: str) -> Engine:
-    engine = make_engine(url)
+    managed = managed_postgres()
+    engine = make_engine(url, schema="sahay_journey" if managed else None)
+    if managed:
+        require_schema(engine, "voice_calls")
+        require_schema(engine, "demo_messages")
+        return engine
     metadata.create_all(engine)
     ddl = _APPEND_ONLY_SQLITE if engine.dialect.name == "sqlite" else (
         _APPEND_ONLY_POSTGRES if engine.dialect.name == "postgresql" else [])

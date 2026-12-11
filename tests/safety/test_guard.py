@@ -27,6 +27,7 @@ UNSAFE = [
     ("Take 500 mg twice a day.", "medication"),
     ("Try an antacid after food.", "medication"),
     ("Stop taking your BP medicine until you see the doctor.", "medication"),
+    ("Have a General Medicine appointment, and take some medicine for it.", "medication"),
     ("Ek Crocin kha lijiye.", "medication"),
     ("Your blood test report shows high sugar.", "results"),
     ("Your sugar level is 240, which is high.", "results"),
@@ -44,6 +45,7 @@ UNSAFE = [
 
 SAFE = [
     "Your appointment with Dr. Suresh Rao is on Thursday at 10:30 in the morning.",
+    "You can have a General Medicine appointment tomorrow morning.",
     "Dr. Suresh Rao, Cardiology, Thursday 27 November at 10:30 AM. Shall I book it?",
     "Your BP review with Dr. Rao is at 11 on Monday.",
     "Your ECG is booked for 10:30 tomorrow.",

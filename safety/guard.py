@@ -41,7 +41,10 @@ _RULES: list[tuple[str, re.Pattern]] = [(cat, re.compile(p, re.I)) for cat, p in
     # ---- medication
     ("medication", rf"\b(?:{_DRUGS})\b"),
     ("medication", r"\b\d+(?:\.\d+)?\s?(?:mg|mcg|ml|milligrams?|micrograms?|tablets?|tabs?|pills?|capsules?|drops|puffs)\b"),
-    ("medication", r"\b(?:take|try|have|use|apply|swallow|start|stop|continue|increase|decrease|double|skip|kha lijiye|le lijiye|lijiye|khaiye|lagaiye)\b.{0,25}\b(?:tablet|tablets|pill|pills|medicine|medicines|medication|syrup|dose|ointment|cream|drops|dawai|dawa|goli|goliyan|inhaler)\b"),
+    ("medication", r"\b(?:take|try|have|use|apply|swallow|start|stop|continue|increase|decrease|double|skip|kha lijiye|"
+                   r"le lijiye|lijiye|khaiye|lagaiye)\b.{0,25}\b(?:tablets?|pills?|medicines|medication|syrup|dose|ointment|"
+                   r"cream|drops|dawai|dawa|goli|goliyan|inhaler|medicine(?!(?<=\bgeneral medicine) "
+                   r"(?:appointment|visit|doctor|department|clinic|consultation)\b))\b"),
     ("medication", r"\b(?:dose|dosage|doses|twice a day|thrice a day|three times a day|once a day|after food|before food|after meals|before meals)\b"),
     # ---- report results (status only)
     ("results", r"\byour (?:\w+ ){0,3}(?:reports?|results?|tests?|scans?|x-?rays?|values?|levels?|readings?) (?:shows?|says?|indicates?|is|are|was|were|came back|look|looks) (?:normal|fine|good|bad|high|low|positive|negative|abnormal|clear|ok|okay|elevated|raised|worrying|concerning)\b"),

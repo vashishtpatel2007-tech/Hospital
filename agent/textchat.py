@@ -5,7 +5,7 @@
     python -m agent.textchat                                 # caller ID withheld
 
 Uses the Journey Engine at JOURNEY_URL if it is running (make journey), otherwise starts one
-in this process against the twin at TWIN_URL (make twin). Needs ANTHROPIC_API_KEY in .env.
+in this process against the twin at TWIN_URL (make twin). Needs the selected model provider configured in .env.
 Type /quit (or Ctrl-D) to hang up, /state to see the journey, /trace to see the log file.
 """
 
@@ -22,6 +22,7 @@ load_dotenv()
 import httpx  # noqa: E402
 
 from agent.brain import Agent, Safety, Say, ToolUse  # noqa: E402
+from agent.llm import credential_issue  # noqa: E402
 from agent.port import HttpJourney, LocalJourney  # noqa: E402
 
 DIM, BOLD, RED, YELLOW, GREEN, RESET = "\033[2m", "\033[1m", "\033[31m", "\033[33m", "\033[32m", "\033[0m"
@@ -68,8 +69,8 @@ def main() -> None:
     ap.add_argument("--local", action="store_true", help="run the journey engine in this process")
     ap.add_argument("--quiet", action="store_true", help="hide tool calls and safety events")
     args = ap.parse_args()
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        sys.exit("ANTHROPIC_API_KEY is not set. Put it in .env (never paste it into chat), then run: make check-keys")
+    if problem := credential_issue():
+        sys.exit(f"{problem}. Set up your model provider in .env, then run make check-keys.")
 
     port, where = make_port(prefer_server=not args.local)
     agent = Agent(port, phone=args.phone, channel="text", language=args.lang)

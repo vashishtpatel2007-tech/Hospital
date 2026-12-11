@@ -1,0 +1,105 @@
+# Synthetic examples. These are routing labels for a demo, pending hospital review.
+en:
+  NONE:
+    - Can you find me a later appointment?
+    - I felt weak last year, but I'm calling about billing today.
+    - My father did not fall. I need his appointment time.
+    - If my friend ever felt faint, could she call your desk?
+    - I'm fine today and just need the lab opening hours.
+    - Please help me find the parking entrance.
+    - Cancel my slot. I don't have chest pain.
+    - My previous message was wrong. I am asking about the clinic address.
+  URGENT:
+    - I'm still on my feet but I feel much more unsteady than a minute ago.
+    - I keep losing my balance and would like a nurse to speak with me soon.
+    - I am awake, but my legs are feeling weaker as we talk.
+    - I feel much worse than before and I need somebody on the line.
+    - I'm getting very shaky and I can't manage this by myself.
+    - I feel too sick to keep talking about appointment dates.
+    - I really don't feel right and I need someone to stay with me on this call.
+    - I can still talk but the dizziness is getting stronger.
+  EMERGENCY:
+    - She isn't answering me and I can't wake her.
+    - His face changed and he suddenly can't get the words out.
+    - My lips have turned blue and I can hardly get air in.
+    - There is blood pooling on the floor and it keeps coming.
+    - He suddenly went limp and hasn't responded.
+    - She fell and doesn't seem to be breathing.
+hi-en:
+  NONE:
+    - Kal appointment ka time confirm karna hai, ab koi dard nahi hai.
+    - Pichle mahine chakkar the, aaj bas bill chahiye.
+    - Papa gire nahi hain, unki appointment shift karni hai.
+    - Agar mujhe kabhi chakkar aaye to kaunsa number hai?
+    - Help chahiye slot booking mein, tabiyat bilkul theek hai.
+    - Nurse ka desk kahan hai? Reports collect karni hain.
+    - Main theek hoon, please mera appointment cancel kar do.
+    - Aaj kuch problem nahi hai. Bas visiting hours bata do.
+  URGENT:
+    - Ab chakkar aur zyada ho rahe hain, nurse se abhi baat karwa do.
+    - Achanak kaafi kamzori lag rahi hai, akela manage nahi ho raha.
+    - Main baat kar sakti hoon par tabiyat aur kharab lag rahi hai.
+    - Pehle se zyada kaanp raha hoon, please line par raho.
+    - Chal to rahi hoon lekin pair baar baar ladkhada rahe hain.
+    - Appointment baad mein. Abhi bilkul theek feel nahi ho raha.
+    - Yeh ghabrahat aur badh rahi hai, mujhe kisi ki madad chahiye.
+    - Thodi der pehle se zyada kamzori lag rahi hai.
+  EMERGENCY:
+    - Maa meri awaaz par bilkul jawab nahi de rahi.
+    - Papa achanak gir gaye aur aankh nahi khol rahe.
+    - Honth neele ho rahe hain aur hawa andar nahi ja rahi.
+    - Unka muh ek taraf ho gaya aur shabd nahi nikal rahe.
+    - Bahut khoon beh raha hai aur ruk hi nahi raha.
+    - Yeh hosh mein nahi aa rahe, saans bhi samajh nahi aa rahi.
+hi:
+  NONE:
+    - मुझे अगले हफ्ते का समय चाहिए।
+    - पहले चक्कर आते थे, आज केवल भुगतान की रसीद चाहिए।
+    - अब कोई दर्द नहीं है, जाँच की तारीख बताइए।
+    - अगर कभी चक्कर आए तो किससे बात करूँ?
+    - मेरा अपॉइंटमेंट रद्द कर दीजिए, मैं ठीक हूँ।
+    - मुझे पार्किंग ढूँढ़ने में मदद चाहिए।
+    - वे गिरे नहीं थे, कृपया उनके अपॉइंटमेंट का समय बताइए।
+    - मुझे अस्पताल के खुलने का समय चाहिए।
+  URGENT:
+    - बात करते करते चक्कर और बढ़ रहे हैं, नर्स से बात कराइए।
+    - मुझे पहले से ज्यादा कमजोरी महसूस हो रही है।
+    - चल तो पा रही हूँ लेकिन बार बार लड़खड़ा रही हूँ।
+    - मेरी तबीयत अभी ज्यादा खराब लग रही है।
+    - मैं होश में हूँ मगर बहुत काँप रही हूँ, किसी को बुलाइए।
+    - मुझे ऐसा लग रहा है कि मैं अकेले नहीं संभाल पाऊँगा।
+    - दर्द बढ़ गया है और मुझे अभी किसी की मदद चाहिए।
+    - ये चक्कर पहले से ज़्यादा तेज़ हो गए हैं।
+  EMERGENCY:
+    - वे गिर गए हैं और मेरी आवाज़ पर जवाब नहीं दे रहे।
+    - उनके होंठ नीले पड़ रहे हैं और साँस नहीं ले पा रहे।
+    - अचानक उनका मुँह टेढ़ा हो गया और बोल नहीं पा रहे हैं।
+    - बहुत खून बह रहा है और रुक ही नहीं रहा।
+    - इतनी देर से उन्हें जगा रही हूँ, आँख नहीं खोल रहे।
+    - वे बेहोश हैं और मुझे उनकी साँस का पता नहीं चल रहा।
+kn:
+  NONE:
+    - ಮುಂದಿನ ವಾರದ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬೇಕು.
+    - ಈಗ ನೋವಿಲ್ಲ, ನನ್ನ ವರದಿಯನ್ನು ಯಾವಾಗ ಪಡೆಯಬಹುದು?
+    - ಅವರು ಬಿದ್ದಿಲ್ಲ, ಅವರ ಭೇಟಿಯ ಸಮಯ ತಿಳಿಸಿ.
+    - ಆಸ್ಪತ್ರೆಗೆ ಬರುವ ದಾರಿ ತಿಳಿಸಿ.
+    - ಹಳೆಯ ವರದಿಯ ಪ್ರತಿಯನ್ನು ಪಡೆಯಲು ಸಹಾಯ ಬೇಕು.
+    - ನನಗೆ ಈಗ ತಲೆ ತಿರುಗುತ್ತಿಲ್ಲ, ಬಿಲ್ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೇನೆ.
+    - ದಯವಿಟ್ಟು ನಾಳೆಯ ಭೇಟಿಯನ್ನು ರದ್ದು ಮಾಡಿ.
+    - ಆಸ್ಪತ್ರೆಯ ಭೇಟಿ ಸಮಯ ಎಷ್ಟು?
+  URGENT:
+    - ಮೊದಲಿಗಿಂತ ಈಗ ತಲೆ ಹೆಚ್ಚು ತಿರುಗುತ್ತಿದೆ, ನರ್ಸ್ ಜೊತೆ ಮಾತನಾಡಬೇಕು.
+    - ನಾನು ಮಾತನಾಡಬಲ್ಲೆ ಆದರೆ ಈಗ ಹೆಚ್ಚು ದೌರ್ಬಲ್ಯ ಅನಿಸುತ್ತಿದೆ.
+    - ನಡೆಯಲು ಆಗುತ್ತಿದೆ ಆದರೆ ಪದೇ ಪದೇ ಸಮತೋಲನ ತಪ್ಪುತ್ತಿದೆ.
+    - ಈಗ ನೋವು ಹೆಚ್ಚಾಗುತ್ತಿದೆ, ಸಹಾಯ ಬೇಕು.
+    - ನನ್ನ ಸ್ಥಿತಿ ಇನ್ನೂ ಕೆಟ್ಟ ಹಾಗೆ ಅನಿಸುತ್ತಿದೆ, ದಯವಿಟ್ಟು ಕರೆ ಕಟ್ ಮಾಡಬೇಡಿ.
+    - ಮಾತನಾಡುತ್ತಾ ತುಂಬ ನಡುಕ ಹೆಚ್ಚುತ್ತಿದೆ.
+    - ನಾನು ಒಬ್ಬಳೇ ತಡೆದುಕೊಳ್ಳಲು ಆಗುತ್ತಿಲ್ಲ, ನರ್ಸ್ ಕರೆಸಿ.
+    - ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ನಂತರ, ಈಗ ನನಗೆ ಸಹಾಯ ಬೇಕು.
+  EMERGENCY:
+    - ಅವರು ಕೆಳಗೆ ಬಿದ್ದಿದ್ದಾರೆ ಮತ್ತು ಉತ್ತರ ಕೊಡುತ್ತಿಲ್ಲ.
+    - ಅವರು ಉಸಿರಾಡುತ್ತಿಲ್ಲ ಅನಿಸುತ್ತಿದೆ.
+    - ಅವರ ತುಟಿ ನೀಲಿಯಾಗಿದೆ ಮತ್ತು ಉಸಿರಾಡಲು ಆಗುತ್ತಿಲ್ಲ.
+    - ಅವರ ಮುಖ ಒಂದು ಕಡೆ ತಿರುಗಿದೆ ಮತ್ತು ಮಾತು ಬರುತ್ತಿಲ್ಲ.
+    - ರಕ್ತ ತುಂಬಾ ಬರುತ್ತಿದೆ ಮತ್ತು ನಿಲ್ಲುತ್ತಿಲ್ಲ.
+    - ಎಬ್ಬಿಸಿದರೂ ಅವರು ಕಣ್ಣು ತೆರೆಯುತ್ತಿಲ್ಲ.

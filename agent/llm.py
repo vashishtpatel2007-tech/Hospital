@@ -1,4 +1,4 @@
-"""One streamed Claude request with the timing rules a phone call needs (BUILD_PLAN Stage 3, BLUEPRINT §9).
+"""One streamed model request with the timing rules a phone call needs (BUILD_PLAN Stage 3, BLUEPRINT §9).
 
 - No text or tool call within FILLER_AFTER (1.5 s): tell the caller to wait ("Ek second…"), once per turn.
 - No text or tool call within AGENT_LLM_TIMEOUT: give up on this attempt (the agent retries once).
@@ -16,6 +16,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Iterator
+from urllib.parse import urlsplit
 
 FILLER_AFTER = 1.5
 
@@ -33,19 +34,84 @@ class ConfigError(ValueError):
     """A setting in .env that would make every model call fail. Raised at start, not mid-call."""
 
 
+def model_provider() -> str:
+    selected = (os.getenv("AGENT_PROVIDER") or "").strip().lower()
+    if selected:
+        return selected
+    return "ollama" if os.getenv("OLLAMA_API_KEY") or os.getenv("OLLAMA_BASE_URL") else "anthropic"
+
+
+def ollama_endpoint() -> tuple[str, bool]:
+    url = (os.getenv("OLLAMA_BASE_URL") or "https://ollama.com").strip().rstrip("/").removesuffix("/api")
+    try:
+        parsed = urlsplit(url)
+        _ = parsed.port
+    except ValueError as exc:
+        raise ConfigError("OLLAMA_BASE_URL is not a valid URL") from exc
+    if url == "https://ollama.com":
+        return url, True
+    if (parsed.scheme in ("http", "https") and parsed.hostname in ("localhost", "127.0.0.1", "::1")
+            and not (parsed.path or parsed.username or parsed.password or parsed.query or parsed.fragment)):
+        return url, False
+    raise ConfigError("OLLAMA_BASE_URL must be https://ollama.com or a loopback Ollama server")
+
+
+def configured_model(provider: str) -> str:
+    if provider == "workflow":
+        return "workflow"
+    if provider == "ollama":
+        return os.getenv("OLLAMA_MODEL") or "nemotron-3-super"
+    return os.getenv("AGENT_MODEL") or "claude-haiku-5-5"
+
+
+def credential_issue(provider: str | None = None) -> str | None:
+    provider = provider or model_provider()
+    if provider == "workflow":
+        return None
+    if provider == "ollama":
+        try:
+            _, cloud = ollama_endpoint()
+            if not cloud:
+                ol_context = int(os.getenv("OLLAMA_NUM_CTX") or 8192)
+                if ol_context < 4096:
+                    raise ValueError
+        except ConfigError as exc:
+            return str(exc)
+        except ValueError:
+            return "OLLAMA_NUM_CTX must be an integer of at least 4096"
+        if cloud and not (os.getenv("OLLAMA_API_KEY") or "").strip():
+            return "OLLAMA_API_KEY is not set"
+        return None
+    if provider != "anthropic":
+        return "AGENT_PROVIDER must be workflow, ollama or anthropic"
+    if not (os.getenv("ANTHROPIC_API_KEY") or "").strip():
+        return "ANTHROPIC_API_KEY is not set"
+    return None
+
+
 @dataclass
 class LLMConfig:
-    model: str = field(default_factory=lambda: os.getenv("AGENT_MODEL") or "claude-haiku-5-5")
+    model: str | None = None
     effort: str = field(default_factory=lambda: os.getenv("AGENT_EFFORT") or "low")
-    thinking: str = field(default_factory=lambda: os.getenv("AGENT_THINKING") or "adaptive")  # "adaptive" or "off"
+    thinking: str | None = None
     max_tokens: int = 2048
     first_output_timeout: float = field(default_factory=lambda: os.getenv("AGENT_LLM_TIMEOUT") or 6.0)
     total_timeout: float = 25.0
     filler_after: float = FILLER_AFTER
+    provider: str = field(default_factory=model_provider)
 
     def __post_init__(self) -> None:
-        self.model, self.effort, self.thinking = self.model.strip(), self.effort.strip().lower(), self.thinking.strip().lower()
-        if not self.model.startswith("claude-"):
+        if self.provider not in ("workflow", "ollama", "anthropic"):
+            raise ConfigError("AGENT_PROVIDER must be workflow, ollama or anthropic")
+        self.model = (configured_model(self.provider) if self.model is None else self.model).strip()
+        default_thinking = "off" if self.provider == "ollama" else "adaptive"
+        self.thinking = (self.thinking or os.getenv("AGENT_THINKING") or default_thinking).strip().lower()
+        self.effort = self.effort.strip().lower()
+        if self.provider == "ollama":
+            ollama_endpoint()
+            if not self.model or self.model.startswith("claude-"):
+                raise ConfigError("Set OLLAMA_MODEL to an Ollama text model with tool calling")
+        elif self.provider == "anthropic" and not self.model.startswith("claude-"):
             raise ConfigError(f"AGENT_MODEL={self.model!r} does not look like a Claude model id (e.g. claude-haiku-5-5)")
         if self.effort not in EFFORTS:
             raise ConfigError(f"AGENT_EFFORT={self.effort!r}: use one of {', '.join(EFFORTS)}")
@@ -57,7 +123,7 @@ class LLMConfig:
             raise ConfigError(f"AGENT_LLM_TIMEOUT={self.first_output_timeout!r} is not a number of seconds") from None
         if not 0.1 <= self.first_output_timeout <= 60:
             raise ConfigError("AGENT_LLM_TIMEOUT must be between 1 and 60 seconds")
-        if self.thinking == "off":
+        if self.provider == "anthropic" and self.thinking == "off":
             if self.model.startswith(_NO_THINKING_OFF):
                 raise ConfigError(f"{self.model} can't run with thinking off; keep AGENT_THINKING=adaptive and lower AGENT_EFFORT")
             if self.effort in ("xhigh", "max"):
@@ -65,9 +131,13 @@ class LLMConfig:
 
     @property
     def system_messages_inline(self) -> bool:
-        return self.model.startswith(MID_CONVERSATION_SYSTEM)
+        return self.provider == "ollama" or self.model.startswith(MID_CONVERSATION_SYSTEM)
 
     def request_params(self) -> dict:
+        if self.provider == "workflow":
+            raise ConfigError("The workflow provider does not send model requests")
+        if self.provider == "ollama":
+            return {"model": self.model, "max_tokens": self.max_tokens, "think": self.thinking == "adaptive"}
         p: dict[str, Any] = {"model": self.model, "max_tokens": self.max_tokens,
                              "output_config": {"effort": self.effort}}
         if self.thinking == "off":
@@ -90,12 +160,23 @@ class StreamEvent:
     ttft_ms: int | None = None
 
 
-def default_client(max_retries: int = 0):
-    """Live calls: no SDK retries (the agent retries once itself, faster). A request that hangs is cut by
-    the agent's own timers; the SDK timeout only stops an abandoned connection lingering for minutes."""
+def default_client(max_retries: int = 0, *, provider: str | None = None, timeout: float = 30.0):
+    """Build the selected model client. Voice retry timing lives in stream_reply."""
+    provider = provider or model_provider()
+    if error := credential_issue(provider):
+        raise ConfigError(error)
+    if provider == "workflow":
+        raise ConfigError("The workflow provider does not send model requests")
+    if provider == "ollama":
+        from .ollama import OllamaClient
+
+        url, cloud = ollama_endpoint()
+        return OllamaClient(url, (os.getenv("OLLAMA_API_KEY") or "").strip() if cloud else None, timeout=timeout,
+                            num_ctx=None if cloud else int(os.getenv("OLLAMA_NUM_CTX") or 8192))
+
     import anthropic
 
-    return anthropic.Anthropic(max_retries=max_retries, timeout=anthropic.Timeout(30.0, connect=5.0))
+    return anthropic.Anthropic(max_retries=max_retries, timeout=anthropic.Timeout(timeout, connect=min(timeout, 5)))
 
 
 def stream_reply(client, cfg: LLMConfig, *, system: Any, tools: list[dict], messages: list[dict],

@@ -40,6 +40,7 @@ Errors always look like:
 | `GET /patients?phone&name&birth_date` | `{candidates: [{patient, score, matched_on[]}]}` — fuzzy name match (Laxmi ≈ Lakshmi), exact phone/DOB |
 | `GET /patients/{id}` | `Patient` |
 | `GET /patients/{id}/appointments` | `Appointment[]` |
+| `GET /patients/{id}/history` | Bounded completed visits. The internal staff scope also returns a patient profile, appointments, encounters, reports and bills. |
 | `GET /patients/{id}/reports` | `DiagnosticReport[]` (status only, never results) |
 | `GET /patients/{id}/invoices` | `Invoice[]` |
 | `GET /appointments/{id}` | `Appointment` |
@@ -108,6 +109,7 @@ Refusals come back as `ok: false` with `error.code`: `not_allowed_in_state`, `ve
 | `list_appointments`, `get_queue_status` | any open state | MEDIUM |
 | `start_reschedule`, `cancel_appointment` (+ `patient_confirmed`) | VERIFIED, BOOKED, CONFIRMED, PREPARED | MEDIUM |
 | `get_report_status`, `get_bill_status` | any open state | STRONG, and not a proxy caller |
+| `get_visit_history` | any open state | STRONG and self only. Returns up to five completed visits with date, doctor and department. |
 | `create_callback`, `escalate`, `transfer_to_human`, `end_call` | any (also while escalated) | — |
 
 While a journey is **escalated**, only the last row works until a named human resolves it. Urgency only goes up; lowering needs `actor="human"` + `staff_id`.
@@ -194,3 +196,17 @@ Trace: `logs/<session>.jsonl`, phone numbers, dates and every name learned on th
 ```
 
 The dashboard and WhatsApp/reminder workers subscribe to this stream; nothing else writes to it.
+
+## Realtime voice control
+
+These endpoints use the authenticated voice worker credential, derived from the configured supervisor secret.
+
+- `POST /sessions/{id}/voice` binds the caller and media receipts to a voice session.
+- `GET /sessions/{id}/voice` returns the active handoff, claimant identity and booking dispatch state.
+- `POST /sessions/{id}/voice/input` advances an input epoch, marks possible risk, completes a caller turn or acknowledges the held slot's spoken read-back.
+- `POST /sessions/{id}/voice/disconnect` releases a staff claim after disconnect.
+- `POST /sessions/{id}/voice/acoustic-review` accepts bounded breath-cue counts from the authenticated voice worker. It freezes pending writes and requests urgent nurse review once per call.
+- `POST /sessions/{id}/voice/transcript-review` rechecks a completed transcript against L1, freezes booking and queues the rule-selected handoff. It requires the voice worker credential.
+- `POST /sessions/{id}/voice/conversation-review` accepts an allowlisted conversation cue and bounded turn counts from the authenticated voice worker. It freezes pending booking and requests urgent nurse review.
+- `POST /sessions/{id}/voice/classifier-review` accepts `URGENT` or `EMERGENCY` from the authenticated voice worker. Both L2 labels request urgent nurse review.
+- Voice tool calls carry a worker-owned `voice_epoch` outside model arguments. Booking or rescheduling consumes a confirmation against the exact held slot, after completed read-back and a separate caller turn.

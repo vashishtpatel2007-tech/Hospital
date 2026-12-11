@@ -60,7 +60,7 @@ def check_anthropic() -> Result:
     try:  # the agent's own settings, so a typo in AGENT_* shows up here and not mid-call
         from agent.llm import ConfigError, LLMConfig
 
-        params = {**LLMConfig().request_params(), "max_tokens": 256}
+        params = {**LLMConfig(provider="anthropic").request_params(), "max_tokens": 256}
     except ConfigError as e:
         return Result(FAIL, str(e))
     except ImportError:  # check_keys copied somewhere on its own: fall back to the defaults
@@ -86,6 +86,38 @@ def check_anthropic() -> Result:
         return Result(FAIL, "cannot reach api.anthropic.com - check internet")
     return Result(OK, f"{model} replied ({resp.usage.input_tokens}+{resp.usage.output_tokens} tokens)")
 
+
+
+def check_ollama() -> Result:
+    sys.path.insert(0, str(ROOT))
+    from agent.llm import LLMConfig, credential_issue, default_client
+    from agent.ollama import OllamaError
+
+    if error := credential_issue("ollama"):
+        return Result(SKIP if "not set" in error else FAIL, error)
+    cfg = LLMConfig(provider="ollama")
+    try:
+        with default_client(provider="ollama", timeout=TIMEOUT) as client:
+            with client.messages.stream(
+                model=cfg.model, max_tokens=128, think=False,
+                messages=[{"role": "user", "content": "Call confirm_connection with message ok."}],
+                tools=[{"name": "confirm_connection", "description": "Test tool for connection verification.",
+                        "input_schema": {"type": "object", "properties": {"message": {"type": "string"}},
+                                         "required": ["message"]}}],
+            ) as stream:
+                for _ in stream:
+                    pass
+                reply = stream.get_final_message()
+    except OllamaError as exc:
+        return Result(FAIL, str(exc))
+    except (httpx.HTTPError, ValueError) as exc:
+        return Result(FAIL, f"Ollama check failed ({type(exc).__name__})")
+    if reply.stop_reason != "end_turn" or not any(
+        v.type == "tool_use" and v.name == "confirm_connection" and v.input.get("message") == "ok"
+        for v in reply.content
+    ):
+        return Result(FAIL, f"{cfg.model} did not return the expected streamed tool call")
+    return Result(OK, f"{cfg.model} replied with a streamed tool call")
 
 def check_sarvam() -> Result:
     if missing("SARVAM_API_KEY"):
@@ -193,11 +225,26 @@ def postgres_in_use() -> bool:
 
 
 def check_postgres() -> Result:
+    import psycopg
+
+    if env("SAHAY_MANAGED_POSTGRES") == "1":
+        for key, query in (
+            ("TWIN_DB_URL", "SELECT 1 FROM sahay_hospital.patients LIMIT 1"),
+            ("JOURNEY_DB_URL", "SELECT 1 FROM sahay_journey.voice_calls LIMIT 1"),
+        ):
+            url = env(key)
+            if not url:
+                return Result(FAIL, f"{key} is missing")
+            url = url.replace("postgresql+psycopg://", "postgresql://", 1)
+            try:
+                with psycopg.connect(url, connect_timeout=5, options="-c statement_timeout=5000") as conn:
+                    conn.execute(query).fetchone()
+            except psycopg.Error as exc:
+                return Result(FAIL, f"{key} could not read its managed schema ({type(exc).__name__})")
+        return Result(OK, "hospital and journey runtime schemas both readable")
     if not postgres_in_use() and "postgres" not in FORCE:
         return Result(SKIP, "not used yet: the journey store is SQLite (JOURNEY_DB_URL). Run make db-check once Docker is in")
     url = env("DATABASE_URL") or "postgresql://sahay:sahay@localhost:5433/sahay"
-    import psycopg
-
     try:
         with psycopg.connect(url, connect_timeout=5) as conn:
             row = conn.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'").fetchone()
@@ -212,6 +259,7 @@ def check_postgres() -> Result:
 CHECKS: dict[str, tuple[Callable[[], Result], str, bool]] = {
     "postgres": (check_postgres, "Day 1", True),
     "anthropic": (check_anthropic, "Day 1", True),
+    "ollama": (check_ollama, "Day 1", True),
     "sarvam": (check_sarvam, "Day 1 evening", True),
     "livekit": (check_livekit, "Day 2", True),
     "whatsapp": (check_whatsapp, "Day 3", False),
@@ -225,7 +273,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*", choices=list(CHECKS), help="run only these checks")
     args = ap.parse_args()
-    names = args.only or list(CHECKS)
+    model = env("AGENT_PROVIDER").lower() or (
+        "ollama" if env("OLLAMA_API_KEY") or env("OLLAMA_BASE_URL") else "anthropic"
+    )
+    if not args.only and model not in ("workflow", "anthropic", "ollama"):
+        print("AGENT_PROVIDER must be workflow, ollama or anthropic")
+        return 1
+    names = args.only or [name for name in CHECKS if name not in ("anthropic", "ollama") or name == model]
     FORCE.update(args.only or ())
 
     if not (ROOT / ".env").exists():

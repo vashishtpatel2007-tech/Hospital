@@ -14,6 +14,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    Index,
     MetaData,
     String,
     Table,
@@ -149,6 +150,23 @@ waitlist = Table(
     Column("status", String, nullable=False),  # waiting | offered | filled | expired
     Column("created_at", DateTime, nullable=False),
 )
+
+encounters = Table(
+    "encounters",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("patient_id", String, ForeignKey("patients.id"), nullable=False),
+    Column("appointment_id", String, ForeignKey("appointments.id"), unique=True),
+    Column("practitioner_id", String, ForeignKey("practitioners.id"), nullable=False),
+    Column("occurred_at", DateTime, nullable=False),
+    Column("summary", Text, nullable=False),
+)
+
+Index("ix_patients_birth_date", patients.c.birth_date)
+Index("ix_appointments_patient_start", appointments.c.patient_id, appointments.c.start.desc(), appointments.c.id.desc())
+Index("ix_reports_patient_ordered", reports.c.patient_id, reports.c.ordered_at.desc(), reports.c.id.desc())
+Index("ix_invoices_patient_created", invoices.c.patient_id, invoices.c.created_at.desc(), invoices.c.id.desc())
+Index("ix_encounters_patient_occurred", encounters.c.patient_id, encounters.c.occurred_at.desc(), encounters.c.id.desc())
 
 
 from core.db import make_engine  # noqa: E402,F401  (re-exported for twin users)

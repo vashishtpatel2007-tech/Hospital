@@ -102,7 +102,9 @@ def test_wire_format_of_a_tool_round_trip(real_agent, twin_admin):
     assert first["output_config"] == {"effort": "low"} and "thinking" not in first  # adaptive is the default
     assert first["cache_control"] == {"type": "ephemeral"}
     assert first["system"] == SYSTEM_PROMPT
-    assert len(first["tools"]) == 24 and all(t["input_schema"]["type"] == "object" for t in first["tools"])
+    from journey.engine import TOOL_SPECS
+    assert {t["name"] for t in first["tools"]} == set(TOOL_SPECS)
+    assert all(t["input_schema"]["type"] == "object" for t in first["tools"])
     assert [m["role"] for m in first["messages"]] == ["user", "system"]
     assert first["messages"][1]["content"].startswith("[State note")
 
